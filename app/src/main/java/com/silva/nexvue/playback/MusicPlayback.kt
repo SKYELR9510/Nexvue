@@ -20,15 +20,21 @@ fun Track.mediaItem(video: Boolean = false): MediaItem {
 }
 
 fun MediaItem.track(): Track? {
-    val url = Uri.parse(mediaId).getQueryParameter(TRACK_URL) ?: return null
+    val uri = Uri.parse(mediaId)
+    if (!uri.isHierarchical || uri.scheme != SCHEME || uri.authority != "track") return null
+    val url = playbackUrl(uri) ?: return null
+    val link = Uri.parse(url)
+    if (link.scheme != "https" || link.host !in setOf("www.youtube.com", "music.youtube.com", "youtube.com", "youtu.be")) {
+        return null
+    }
     return Track(url, mediaMetadata.title.toString(), mediaMetadata.artist?.toString().orEmpty(),
         mediaMetadata.artworkUri?.toString())
 }
 
-fun MediaItem.isVideo(): Boolean = Uri.parse(mediaId).getQueryParameter(VIDEO) == "true"
+fun MediaItem.isVideo(): Boolean = videoRequested(Uri.parse(mediaId))
 
 fun playbackUrl(uri: Uri) = uri.getQueryParameter(TRACK_URL)
-fun videoRequested(uri: Uri) = uri.getQueryParameter(VIDEO) == "true"
+fun videoRequested(uri: Uri) = uri.isHierarchical && uri.getQueryParameter(VIDEO) == "true"
 
 fun Player.playTracks(tracks: List<Track>, start: Int = 0) {
     if (start !in tracks.indices) return

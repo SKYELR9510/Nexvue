@@ -29,7 +29,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
@@ -559,7 +559,7 @@ private fun NowPlaying(
                 Back(back)
                 Text("En reproducción", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 IconButton(onClick = { showQueue = !showQueue }) {
-                    Icon(Icons.Default.QueueMusic, if (showQueue) "Ocultar cola" else "Ver cola")
+                    Icon(Icons.AutoMirrored.Filled.QueueMusic, if (showQueue) "Ocultar cola" else "Ver cola")
                 }
             }
         }

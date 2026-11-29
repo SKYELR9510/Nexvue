@@ -7,6 +7,7 @@ import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.linkhandler.SearchQueryHandler
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
@@ -53,7 +54,7 @@ object MusicCatalog {
         withContext(Dispatchers.IO) {
             val items = if (collection.artist) {
                 val channel = ChannelInfo.getInfo(youtube, collection.url)
-                val videos = channel.tabs.firstOrNull { "videos" in it.contentFilters }
+                val videos = channel.tabs.firstOrNull { ChannelTabs.VIDEOS in it.contentFilters }
                     ?: channel.tabs.firstOrNull()
                 videos?.let { ChannelTabInfo.getInfo(youtube, it).relatedItems }.orEmpty()
             } else {

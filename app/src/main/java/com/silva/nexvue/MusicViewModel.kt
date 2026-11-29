@@ -12,6 +12,7 @@ import com.silva.nexvue.data.SearchPage
 import com.silva.nexvue.data.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MusicViewModel : ViewModel() {
@@ -87,7 +88,7 @@ class MusicViewModel : ViewModel() {
             } catch (_: Exception) {
                 error = message
             } finally {
-                busy = false
+                if (isActive) busy = false
             }
         }
     }
