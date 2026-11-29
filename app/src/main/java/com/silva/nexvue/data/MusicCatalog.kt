@@ -26,7 +26,7 @@ enum class MusicFilter(val label: String, val queryFilter: String) {
 
 sealed interface MusicResult {
     data class Song(val track: Track) : MusicResult
-    data class Collection(val title: String, val url: String, val artist: Boolean) : MusicResult
+    data class Collection(val title: String, val url: String, val artist: Boolean, val artwork: String? = null) : MusicResult
 }
 
 data class SearchPage(val items: List<MusicResult>, val next: (suspend () -> SearchPage)?)
@@ -75,8 +75,8 @@ object MusicCatalog {
 
     private fun result(item: org.schabi.newpipe.extractor.InfoItem): MusicResult? = when (item) {
         is StreamInfoItem -> MusicResult.Song(track(item))
-        is PlaylistInfoItem -> MusicResult.Collection(item.name, item.url, artist = false)
-        is ChannelInfoItem -> MusicResult.Collection(item.name, item.url, artist = true)
+        is PlaylistInfoItem -> MusicResult.Collection(item.name, item.url, artist = false, artwork = item.thumbnails.lastOrNull()?.url)
+        is ChannelInfoItem -> MusicResult.Collection(item.name, item.url, artist = true, artwork = item.thumbnails.lastOrNull()?.url)
         else -> null
     }
 

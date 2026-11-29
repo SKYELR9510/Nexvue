@@ -36,10 +36,26 @@ class MusicViewModel : ViewModel() {
     private var next: (suspend () -> SearchPage)? = null
     private var request: Job? = null
 
+    var recentQueries by mutableStateOf(emptyList<String>())
+        private set
+
+    fun clearSearch() {
+        request?.cancel()
+        query = ""
+        collection = null
+        results = emptyList()
+        next = null
+        hasNext = false
+        searched = false
+        busy = false
+        error = null
+    }
+
     fun search(selected: MusicFilter = filter) {
         filter = selected
         val term = query.trim()
         if (term.isEmpty()) return
+        recentQueries = (listOf(term) + recentQueries.filterNot { it == term }).take(12)
         collection = null
         results = emptyList()
         next = null

@@ -20,46 +20,43 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -79,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -95,29 +94,17 @@ import com.silva.nexvue.data.LocalPlaylist
 import com.silva.nexvue.data.MusicFilter
 import com.silva.nexvue.data.MusicLibrary
 import com.silva.nexvue.data.MusicResult
+import com.silva.nexvue.data.OfflineDownloads
 import com.silva.nexvue.data.Track
 import com.silva.nexvue.playback.PlaybackService
 import com.silva.nexvue.playback.enqueue
 import com.silva.nexvue.playback.isVideo
+import com.silva.nexvue.playback.isOffline
 import com.silva.nexvue.playback.playTracks
 import com.silva.nexvue.playback.switchMode
 import com.silva.nexvue.playback.track
 import kotlinx.coroutines.delay
 import java.util.Locale
-
-private val Ink = Color(0xFF10131B)
-private val Panel = Color(0xFF1B2130)
-private val Lime = Color(0xFFCBF67A)
-private val Muted = Color(0xFFA6AFC5)
-private val NexvueColors = darkColorScheme(
-    primary = Lime,
-    onPrimary = Ink,
-    background = Ink,
-    surface = Panel,
-    onBackground = Color(0xFFF3F5FC),
-    onSurface = Color(0xFFF3F5FC),
-    onSurfaceVariant = Muted,
-)
 
 class MainActivity : ComponentActivity() {
     private var controller by mutableStateOf<MediaController?>(null)
@@ -132,6 +119,7 @@ class MainActivity : ComponentActivity() {
                     controller,
                     (application as NexvueApplication).library,
                     connectionFailed,
+                    (application as NexvueApplication).offline,
                 )
             }
         }
@@ -175,6 +163,7 @@ private enum class Section(val title: String) {
 private data class PlaybackState(
     val track: Track? = null,
     val video: Boolean = false,
+    val offlineOnly: Boolean = false,
     val playing: Boolean = false,
     val loading: Boolean = false,
     val failed: Boolean = false,
@@ -185,6 +174,7 @@ private data class PlaybackState(
 private fun Player.snapshot() = PlaybackState(
     track = currentMediaItem?.track(),
     video = currentMediaItem?.isVideo() == true,
+    offlineOnly = currentMediaItem?.isOffline() == true,
     playing = isPlaying,
     loading = playbackState == Player.STATE_BUFFERING,
     failed = playerError != null,
@@ -197,10 +187,21 @@ private fun Nexvue(
     player: MediaController?,
     library: MusicLibrary,
     connectionFailed: Boolean,
+    downloads: OfflineDownloads,
     model: MusicViewModel = viewModel(),
 ) {
     var section by rememberSaveable { mutableStateOf(Section.HOME) }
     var nowPlaying by rememberSaveable { mutableStateOf(false) }
+    var showDownloads by rememberSaveable { mutableStateOf(false) }
+    var optionsTrack by remember { mutableStateOf<Track?>(null) }
+    val offline by downloads.state.collectAsStateWithLifecycle()
+    val snackbars = remember { SnackbarHostState() }
+    LaunchedEffect(offline.message) {
+        offline.message?.let {
+            snackbars.showSnackbar(it)
+            downloads.clearMessage()
+        }
+    }
     var userListName by rememberSaveable { mutableStateOf<String?>(null) }
     var addTrack by remember { mutableStateOf<Track?>(null) }
     var playback by remember { mutableStateOf(PlaybackState()) }
@@ -219,22 +220,48 @@ private fun Nexvue(
         player?.addListener(listener)
         onDispose { player?.removeListener(listener) }
     }
-    fun start(tracks: List<Track>, index: Int = 0) {
+    fun start(tracks: List<Track>, index: Int = 0, offlineOnly: Boolean = false) {
         val connected = player ?: return
-        connected.playTracks(tracks, index)
+        connected.playTracks(tracks, index, offlineOnly)
         nowPlaying = true
     }
-    fun discover(query: String) {
+    fun openDownloads() {
+        section = Section.LIBRARY
+        userListName = null
+        showDownloads = true
+    }
+    val play: (List<Track>, Int) -> Unit = { tracks, index -> start(tracks, index) }
+    fun discover(query: String, filter: MusicFilter = MusicFilter.SONGS) {
         model.query = query
-        model.search(MusicFilter.SONGS)
+        model.search(filter)
         section = Section.SEARCH
     }
-    BackHandler(nowPlaying || userList != null || (section == Section.SEARCH && model.collection != null)) {
+    BackHandler(nowPlaying || showDownloads || userList != null || (section == Section.SEARCH && model.collection != null)) {
         when {
             nowPlaying -> nowPlaying = false
+            showDownloads -> showDownloads = false
             userList != null -> userListName = null
             else -> model.closeCollection()
         }
+    }
+    optionsTrack?.let { track ->
+        val local = offline.ready.any { it.track.url == track.url }
+        val downloading = offline.active.any { it.track.url == track.url }
+        SongOptions(track, { optionsTrack = null },
+            play = { optionsTrack = null; start(listOf(track)) },
+            enqueue = { optionsTrack = null; player?.enqueue(track) },
+            add = { optionsTrack = null; addTrack = track },
+            downloadTitle = when {
+                local -> "Ver descarga"
+                downloading -> "Ver progreso"
+                else -> "Descargar audio"
+            },
+            download = {
+                optionsTrack = null
+                if (!local && !downloading) downloads.download(track)
+                openDownloads()
+            },
+        )
     }
     addTrack?.let { track ->
         PlaylistDialog(saved.playlists, onDismiss = { addTrack = null }) { name ->
@@ -243,57 +270,44 @@ private fun Nexvue(
         }
     }
 
+    val playerVisible = nowPlaying && player != null && playback.track != null
     Scaffold(
         containerColor = Ink,
+        snackbarHost = { SnackbarHost(snackbars) },
         bottomBar = {
-            if (!nowPlaying) {
-                Column {
-                    playback.track?.let {
-                        Surface(color = Panel, modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.clickable { nowPlaying = true }.padding(10.dp),
-                            ) {
-                                Artwork(it.artwork, Modifier.size(44.dp))
-                                TrackText(it, Modifier.weight(1f))
-                                PlayPause(playback.playing) { player?.togglePlay() }
-                            }
-                        }
-                    }
-                    NavigationBar(containerColor = Ink) {
-                        Section.entries.forEach { tab ->
-                            val icon = when (tab) {
-                                Section.HOME -> Icons.Default.Home
-                                Section.SEARCH -> Icons.Default.Search
-                                Section.LIBRARY -> Icons.Default.LibraryMusic
-                            }
-                            NavigationBarItem(
-                                selected = section == tab,
-                                onClick = { section = tab; userListName = null },
-                                icon = { Icon(icon, null) },
-                                label = { Text(tab.title) },
-                            )
-                        }
-                    }
-                }
-            }
+            if (!playerVisible) NexvueDock(section, playback, player,
+                openPlayer = { nowPlaying = true },
+                select = { section = it; userListName = null; showDownloads = false },
+            )
         },
     ) { padding ->
         val modifier = Modifier.fillMaxSize().padding(padding)
         val current = playback.track
         if (nowPlaying && player != null && current != null) {
             NowPlaying(player, playback, saved, { nowPlaying = false },
-                { library.toggleFavorite(current) }, { addTrack = current }, modifier)
+                { library.toggleFavorite(current) }, { addTrack = current },
+                downloaded = offline.ready.any { it.track.url == current.url },
+                download = {
+                    downloads.download(current)
+                    nowPlaying = false
+                    openDownloads()
+                },
+                modifier = modifier)
         } else {
             Column(modifier = modifier.padding(horizontal = 20.dp)) {
                 if (connectionFailed) Text("No se pudo conectar al reproductor. Vuelve a abrir Nexvue.",
                     color = MaterialTheme.colorScheme.error)
                 when (section) {
-                    Section.HOME -> Home(saved, ::discover, ::start)
-                    Section.SEARCH -> Search(model, ::start, { player?.enqueue(it) }, { addTrack = it })
-                    Section.LIBRARY -> if (userList == null) {
-                        Library(saved, { userListName = it }, ::start)
+                    Section.HOME -> Home(saved, { discover(it) }, { discover("indie electrónica soul", MusicFilter.PLAYLISTS) },
+                        { section = Section.SEARCH }, play, { optionsTrack = it })
+                    Section.SEARCH -> Search(model, saved, play, { optionsTrack = it }, ::openDownloads)
+                    Section.LIBRARY -> if (showDownloads) {
+                        DownloadsScreen(offline, { showDownloads = false }, {
+                            showDownloads = false
+                            section = Section.SEARCH
+                        }, { tracks, index -> start(tracks, index, offlineOnly = true) }, downloads::cancel, downloads::remove)
+                    } else if (userList == null) {
+                        Library(saved, offline.ready.size, ::openDownloads, { userListName = it }, play, { optionsTrack = it })
                     } else {
                         var confirm by remember(userList.name) { mutableStateOf(false) }
                         if (confirm) {
@@ -316,7 +330,9 @@ private fun Nexvue(
                             Text(userList.name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                             TextButton(onClick = { confirm = true }) { Text("Eliminar") }
                         }
-                        TrackList(userList.tracks, ::start, { player?.enqueue(it) }, { addTrack = it })
+                        Artwork(userList.tracks.firstOrNull()?.artwork,
+                            Modifier.padding(vertical = 12.dp).size(104.dp), radius = 17)
+                        TrackList(userList.tracks, play, { optionsTrack = it })
                     }
                 }
             }
@@ -325,170 +341,412 @@ private fun Nexvue(
 }
 
 @Composable
-private fun Home(saved: LibraryState, discover: (String) -> Unit, play: (List<Track>, Int) -> Unit) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(15.dp)) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Image(painterResource(R.drawable.nexvue_icon), null, Modifier.size(40.dp))
-                Text("Nexvue", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
-            }
+private fun NexvueDock(
+    section: Section,
+    playback: PlaybackState,
+    player: MediaController?,
+    openPlayer: () -> Unit,
+    select: (Section) -> Unit,
+) {
+    var fraction by remember(player, playback.track) { mutableStateOf(0f) }
+    LaunchedEffect(player, playback.track) {
+        if (player != null && playback.track != null) while (true) {
+            val duration = player.duration
+            fraction = if (duration > 0) (player.currentPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f
+            delay(500)
         }
-        item {
-            Surface(color = Panel, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Descubre música", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Button(onClick = { discover("éxitos latinos") }) { Text("Explorar canciones") }
+    }
+    Column(Modifier.fillMaxWidth().background(Ink).navigationBarsPadding()) {
+        playback.track?.let { track ->
+            Column(
+                Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp)).background(Raised)
+                    .clickable(onClick = openPlayer).padding(horizontal = 9.dp),
+            ) {
+                Row(Modifier.height(57.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Artwork(track.artwork, Modifier.size(43.dp), radius = 10)
+                    TrackText(track, Modifier.weight(1f))
+                    IconButton(onClick = { player?.togglePlay() }) {
+                        if (playback.playing) FigmaIcon(R.raw.nexvue_pause, "Pausar", 20.dp)
+                        else Icon(Icons.Default.PlayArrow, "Reproducir")
+                    }
+                    IconButton(onClick = { player?.seekToNext() }) {
+                        FigmaIcon(R.raw.nexvue_next, "Siguiente", 20.dp)
+                    }
+                }
+                Box(Modifier.padding(start = 55.dp, end = 14.dp, bottom = 3.dp)) {
+                    Box(Modifier.fillMaxWidth(fraction).height(2.dp).background(Lime, CircleShape))
                 }
             }
         }
-        val related = saved.recent.map(Track::artist).filter { it.isNotBlank() }.distinct().take(5)
-        if (related.isNotEmpty()) {
-            item { Heading("Según lo que escuchas") }
-            item { ExploreChips(related, discover) }
-        }
-        if (saved.recent.isNotEmpty()) {
-            item { Heading("Escuchado recientemente") }
-            items(saved.recent.take(8)) { track ->
-                TrackRow(track, { play(saved.recent, saved.recent.indexOf(track)) })
+        Box(Modifier.padding(horizontal = 22.dp).fillMaxWidth().height(1.dp).background(Border))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 4.dp)) {
+            Section.entries.forEach { tab ->
+                val asset = when (tab) {
+                    Section.HOME -> R.raw.nexvue_home
+                    Section.SEARCH -> R.raw.nexvue_search
+                    Section.LIBRARY -> R.raw.nexvue_library
+                }
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { select(tab) }
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Box(
+                        Modifier.size(width = 56.dp, height = 31.dp).clip(CircleShape)
+                            .background(if (tab == section) Active else Ink),
+                        contentAlignment = Alignment.Center,
+                    ) { FigmaIcon(asset, null) }
+                    Text(tab.title, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
             }
         }
-        item { Heading("Explorar por género") }
-        item { ExploreChips(listOf("Salsa", "Rock", "Pop", "Cumbia", "Urbano", "Música criolla"), discover) }
-        item { Spacer(Modifier.height(12.dp)) }
     }
 }
 
+private val genres = listOf("Indie", "Electrónica", "Soul", "Latino", "Salsa", "Rock", "Pop", "Cumbia", "Urbano", "Música criolla")
+
 @Composable
-private fun ExploreChips(labels: List<String>, discover: (String) -> Unit) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(labels) { name ->
-            FilterChip(selected = false, onClick = { discover(name) }, label = { Text(name) })
+private fun Home(
+    saved: LibraryState,
+    discover: (String) -> Unit,
+    exploreSession: () -> Unit,
+    search: () -> Unit,
+    play: (List<Track>, Int) -> Unit,
+    options: (Track) -> Unit,
+) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(top = 13.dp, bottom = 3.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FigmaIcon(R.raw.nexvue_mark, null, 32.dp)
+                Text("Nexvue", modifier = Modifier.weight(1f), fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                RoundControl(R.raw.nexvue_search, "Buscar", search)
+            }
         }
+        item {
+            Column {
+                Text("Descubre música", fontSize = 32.sp, lineHeight = 36.sp,
+                    letterSpacing = (-1).sp, fontWeight = FontWeight.Bold)
+                Text("Elige un género o retoma lo que escuchabas.", color = Muted, fontSize = 13.sp)
+            }
+        }
+        item {
+            Box(
+                Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(22.dp))
+                    .background(Panel).clickable(onClick = exploreSession),
+            ) {
+                Image(painterResource(R.drawable.nexvue_session), null, Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop)
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+                    listOf(Ink.copy(alpha = .88f), Ink.copy(alpha = .44f), Color.Transparent)
+                )))
+                Column(Modifier.padding(start = 17.dp, top = 21.dp)) {
+                    Text("SELECCIÓN NEXVUE", color = Lime, fontSize = 11.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
+                    Text("Sesión\nnocturna", modifier = Modifier.padding(top = 7.dp),
+                        fontSize = 34.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
+                    Text("Indie, electrónica y soul", Modifier.padding(top = 8.dp), fontSize = 12.sp)
+                }
+                Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+                    RoundControl(R.raw.nexvue_play_accent, "Explorar Sesión nocturna", exploreSession, 49.dp, Lime)
+                }
+            }
+        }
+        item { Subheading("Explorar géneros") }
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(genres) { genre -> NexvueChip(genre, genre == "Indie") { discover(genre) } }
+            }
+        }
+        if (saved.recent.isNotEmpty()) {
+            item { Subheading("Escuchado recientemente") }
+            items(saved.recent.take(8)) { track ->
+                TrackRow(track, { play(saved.recent, saved.recent.indexOf(track)) }, { options(track) })
+            }
+        }
+        val artists = saved.recent.map(Track::artist).filter { it.isNotBlank() }.distinct().take(5)
+        if (artists.isNotEmpty()) {
+            item { Subheading("Según lo que escuchas") }
+            item { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(artists) { artist -> NexvueChip(artist) { discover(artist) } }
+            } }
+        }
+        item { Spacer(Modifier.height(8.dp)) }
     }
 }
 
 @Composable
 private fun Search(
     model: MusicViewModel,
+    saved: LibraryState,
     play: (List<Track>, Int) -> Unit,
-    enqueue: (Track) -> Unit,
-    add: (Track) -> Unit,
+    options: (Track) -> Unit,
+    openDownloads: () -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val collection = model.collection
     if (collection != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Back(model::closeCollection)
-            Text(collection.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Text(if (collection.artist) "Artista" else model.filter.label,
+                style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        }
+        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Artwork(collection.artwork ?: model.collectionTracks.firstOrNull()?.artwork,
+                Modifier.size(if (collection.artist) 124.dp else 150.dp), radius = if (collection.artist) 80 else 20)
+            SectionTitle(collection.title)
+            if (model.collectionTracks.isNotEmpty()) Text("${model.collectionTracks.size} canciones", color = Muted)
         }
         when {
             model.busy -> CircularProgressIndicator(Modifier.padding(12.dp))
             model.error != null -> {
-                Text(model.error.orEmpty())
+                Text(model.error.orEmpty(), color = Muted)
                 TextButton(onClick = { model.open(collection) }) { Text("Reintentar") }
+                TextButton(onClick = openDownloads) { Text("Abrir descargas") }
             }
-            model.collectionTracks.isEmpty() -> Text("No hay pistas disponibles.")
-            else -> TrackList(model.collectionTracks, play, enqueue, add)
+            model.collectionTracks.isEmpty() -> Text("No hay pistas disponibles.", color = Muted)
+            else -> TrackList(model.collectionTracks, play, options, if (collection.artist) "Canciones populares" else "Canciones")
         }
         return
     }
-    fun submit() {
+    fun submit(filter: MusicFilter = model.filter) {
         keyboard?.hide()
-        model.search()
+        model.search(filter)
     }
-    Heading("Buscar música")
-    OutlinedTextField(
-        value = model.query,
-        onValueChange = { model.query = it },
-        modifier = Modifier.fillMaxWidth(),
-        singleLine = true,
-        placeholder = { Text("Canción, artista o álbum") },
+    SectionTitle("Buscar")
+    TextField(
+        value = model.query, onValueChange = { model.query = it },
+        modifier = Modifier.fillMaxWidth(), singleLine = true,
+        placeholder = { Text("Canción, artista o álbum", color = Muted) },
+        shape = RoundedCornerShape(16.dp),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = Panel, unfocusedContainerColor = Panel,
+            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+        ),
+        leadingIcon = {
+            IconButton(onClick = { submit() }) {
+                Box(Modifier.size(33.dp).clip(CircleShape).background(Lime), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Search, "Buscar", Modifier.size(19.dp), tint = OnAccent)
+                }
+            }
+        },
         trailingIcon = {
-            IconButton(onClick = ::submit) { Icon(Icons.Default.Search, "Buscar") }
+            if (model.query.isNotEmpty()) IconButton(onClick = model::clearSearch) {
+                FigmaIcon(R.raw.nexvue_close, "Limpiar búsqueda", 20.dp)
+            }
         },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { submit() }),
     )
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(MusicFilter.entries) { filter ->
-            FilterChip(model.filter == filter, { keyboard?.hide(); model.search(filter) }, { Text(filter.label) })
+    if (model.searched || model.query.isNotBlank()) {
+        LazyRow(Modifier.padding(vertical = 13.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            items(MusicFilter.entries) { filter ->
+                NexvueChip(filter.label, model.filter == filter) { submit(filter) }
+            }
         }
     }
     val tracks = model.results.filterIsInstance<MusicResult.Song>().map { it.track }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(model.results) { result ->
-            when (result) {
-                is MusicResult.Song -> TrackRow(result.track,
-                    { play(tracks, tracks.indexOf(result.track)) },
-                    { enqueue(result.track) }, { add(result.track) })
-                is MusicResult.Collection -> TextButton(onClick = { model.open(result) }) {
-                    Icon(if (result.artist) Icons.Default.MusicNote else Icons.Default.LibraryMusic, null)
-                    Text(result.title, Modifier.padding(start = 10.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    val collections = model.results.filterIsInstance<MusicResult.Collection>()
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (!model.searched) {
+            val recent = (model.recentQueries + saved.recent.map(Track::artist)).filter { it.isNotBlank() }.distinct().take(3)
+            if (recent.isNotEmpty()) item { Subheading("Búsquedas recientes") }
+            items(recent) { query ->
+                DetailRow(R.raw.nexvue_time, query) { model.query = query; submit(MusicFilter.SONGS) }
+            }
+            item { Subheading("Explora por género") }
+            items(genres.chunked(2)) { pair ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                    pair.forEach { genre ->
+                        val tone = when (genre) {
+                            "Indie" -> Color(0xFF283B38)
+                            "Electrónica" -> Color(0xFF392D46)
+                            "Soul" -> Color(0xFF483326)
+                            else -> Color(0xFF34402D)
+                        }
+                        Box(Modifier.weight(1f).height(78.dp).clip(RoundedCornerShape(15.dp))
+                            .background(tone).clickable { model.query = genre; submit(MusicFilter.SONGS) }.padding(13.dp)) {
+                            Text(genre, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Box(Modifier.align(Alignment.BottomEnd)) { FigmaIcon(R.raw.nexvue_wave, null, 26.dp) }
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        } else if (model.results.isNotEmpty()) {
+            item { Subheading(model.filter.label) }
+            items(tracks) { track ->
+                TrackRow(track, { play(tracks, tracks.indexOf(track)) }, { options(track) })
+            }
+            if (model.filter == MusicFilter.ARTISTS) {
+                items(collections) { artist ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
+                        .clickable { model.open(artist) }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Artwork(artist.artwork, Modifier.size(62.dp), radius = 40)
+                        Column(Modifier.weight(1f)) {
+                            Text(artist.title, fontWeight = FontWeight.Bold)
+                            Text("Artista", fontSize = 13.sp, color = Muted)
+                        }
+                        FigmaIcon(R.raw.nexvue_chevron, null, 18.dp)
+                    }
+                }
+            } else {
+                items(collections.chunked(2)) { pair ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        pair.forEach { collection ->
+                            CollectionCard(collection.title,
+                                if (model.filter == MusicFilter.ALBUMS) "Álbum" else "Lista",
+                                collection.artwork, Modifier.weight(1f)) { model.open(collection) }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
         item {
             when {
-                model.busy -> CircularProgressIndicator(Modifier.padding(12.dp))
+                model.busy -> {
+                    if (model.results.isEmpty()) Subheading("Buscando canciones…")
+                    CircularProgressIndicator(Modifier.padding(14.dp))
+                }
                 model.error != null -> {
-                    Text(model.error.orEmpty())
+                    Subheading("No se pudo buscar")
+                    Text("Comprueba tu conexión y vuelve a intentarlo.", color = Muted)
                     TextButton(onClick = { if (model.results.isEmpty()) model.search() else model.more() }) {
                         Text("Reintentar")
                     }
+                    TextButton(onClick = openDownloads) { Text("Abrir descargas") }
                 }
                 model.hasNext -> TextButton(onClick = model::more) { Text("Cargar más") }
-                model.searched && model.results.isEmpty() -> Text("No se encontraron resultados.")
+                model.searched && model.results.isEmpty() -> {
+                    Subheading("Sin resultados")
+                    Text("Prueba otra búsqueda o revisa cómo se escribe el nombre.", color = Muted)
+                    TextButton(onClick = model::clearSearch) { Text("Cambiar búsqueda") }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Library(saved: LibraryState, open: (String) -> Unit, play: (List<Track>, Int) -> Unit) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Heading("Tu biblioteca") }
-        item { Text("Listas", style = MaterialTheme.typography.titleMedium, color = Lime) }
-        items(saved.playlists, key = { it.name }) {
-            TextButton(onClick = { open(it.name) }) { Text("${it.name} · ${it.tracks.size} canciones") }
+private fun CollectionCard(title: String, subtitle: String, image: String?, modifier: Modifier, open: () -> Unit) {
+    Box(modifier.aspectRatio(1f).clip(RoundedCornerShape(18.dp)).clickable(onClick = open)) {
+        Artwork(image, Modifier.fillMaxSize(), radius = 18)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            0.35f to Color.Transparent, 1f to Ink.copy(alpha = .96f)
+        )))
+        Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun Library(
+    saved: LibraryState,
+    savedCount: Int,
+    downloads: () -> Unit,
+    open: (String) -> Unit,
+    play: (List<Track>, Int) -> Unit,
+    options: (Track) -> Unit,
+) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        item { SectionTitle("Tu biblioteca") }
+        item {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel)
+                    .clickable(onClick = downloads).padding(13.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp),
+            ) {
+                Icon(Icons.Outlined.Download, null, tint = Lime)
+                Column(Modifier.weight(1f)) {
+                    Text("Descargas", fontWeight = FontWeight.Bold)
+                    Text("$savedCount canciones sin conexión", fontSize = 12.sp, color = Muted)
+                }
+                FigmaIcon(R.raw.nexvue_chevron, null, 17.dp)
+            }
+        }
+        item { Subheading("Listas") }
+        items(saved.playlists.chunked(2)) { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEach { list ->
+                    CollectionCard(list.name, "Lista propia · ${list.tracks.size} canciones",
+                        list.tracks.firstOrNull()?.artwork, Modifier.weight(1f)) { open(list.name) }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
         if (saved.playlists.isEmpty()) item { Text("Agrega una canción a una lista para verla aquí.", color = Muted) }
-        item { Text("Favoritos", style = MaterialTheme.typography.titleMedium, color = Lime) }
-        items(saved.favorites, key = { it.url }) {
-            TrackRow(it, { play(saved.favorites, saved.favorites.indexOf(it)) })
+        item { Subheading("Favoritos") }
+        items(saved.favorites, key = { "favorite:" + it.url }) { track ->
+            TrackRow(track, { play(saved.favorites, saved.favorites.indexOf(track)) }, { options(track) })
         }
         if (saved.favorites.isEmpty()) item { Text("Marca una canción con el corazón para guardarla.", color = Muted) }
-        item { Text("Historial", style = MaterialTheme.typography.titleMedium, color = Lime) }
-        items(saved.recent) { TrackRow(it, { play(saved.recent, saved.recent.indexOf(it)) }) }
+        item { Subheading("Historial") }
+        items(saved.recent) { track ->
+            TrackRow(track, { play(saved.recent, saved.recent.indexOf(track)) }, { options(track) })
+        }
         if (saved.recent.isEmpty()) item { Text("Las canciones que escuches aparecerán aquí.", color = Muted) }
     }
 }
 
 @Composable
-private fun TrackList(tracks: List<Track>, play: (List<Track>, Int) -> Unit, enqueue: (Track) -> Unit, add: (Track) -> Unit) {
+private fun TrackList(tracks: List<Track>, play: (List<Track>, Int) -> Unit, options: (Track) -> Unit, title: String = "Canciones") {
     Button(onClick = { play(tracks, 0) }, enabled = tracks.isNotEmpty()) { Text("Reproducir todo") }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(tracks) { track -> TrackRow(track, { play(tracks, tracks.indexOf(track)) },
-            { enqueue(track) }, { add(track) }) }
+    Subheading(title)
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        items(tracks) { track ->
+            TrackRow(track, { play(tracks, tracks.indexOf(track)) }, { options(track) })
+        }
     }
 }
 
 @Composable
-private fun TrackRow(track: Track, play: () -> Unit, enqueue: (() -> Unit)? = null, add: (() -> Unit)? = null) {
-    var menu by remember(track) { mutableStateOf(false) }
+internal fun TrackRow(track: Track, play: () -> Unit, options: (() -> Unit)? = null) {
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = play).padding(6.dp),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = play)
+            .padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {
-        Artwork(track.artwork, Modifier.size(48.dp))
+        Artwork(track.artwork, Modifier.size(43.dp), radius = 10)
         TrackText(track, Modifier.weight(1f))
-        if (enqueue != null && add != null) {
-            Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Opciones de la canción") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Añadir a la cola") }, onClick = { menu = false; enqueue() })
-                    DropdownMenuItem(text = { Text("Añadir a una lista") }, onClick = { menu = false; add() })
+        if (options != null) IconButton(onClick = options) {
+            FigmaIcon(R.raw.nexvue_more, "Opciones de la canción", 20.dp)
+        }
+    }
+}
+
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SongOptions(
+    track: Track,
+    close: () -> Unit,
+    play: () -> Unit,
+    enqueue: () -> Unit,
+    add: () -> Unit,
+    downloadTitle: String,
+    download: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = close, containerColor = Panel) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(track.title, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text(track.artist, fontSize = 13.sp, color = Muted)
                 }
+                IconButton(onClick = close) { FigmaIcon(R.raw.nexvue_close, "Cerrar") }
+            }
+            DetailRow(R.raw.nexvue_play_accent, "Reproducir", onClick = play)
+            DetailRow(R.raw.nexvue_queue, "Añadir a la cola", onClick = enqueue)
+            DetailRow(R.raw.nexvue_plus, "Añadir a una lista", onClick = add)
+            TextButton(onClick = download) {
+                Icon(Icons.Outlined.Download, null)
+                Text(downloadTitle, Modifier.padding(start = 10.dp))
             }
         }
     }
@@ -504,30 +762,16 @@ private fun TrackText(track: Track, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Artwork(url: String?, modifier: Modifier) {
-    Box(modifier.clip(RoundedCornerShape(12.dp)).background(Panel), contentAlignment = Alignment.Center) {
+private fun Artwork(url: String?, modifier: Modifier, radius: Int = 12) {
+    Box(modifier.clip(RoundedCornerShape(radius.dp)).background(Panel), contentAlignment = Alignment.Center) {
         Icon(Icons.Default.MusicNote, null, tint = Muted)
         if (!url.isNullOrBlank()) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }
 
 @Composable
-private fun Heading(text: String) {
-    Text(text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(vertical = 9.dp))
-}
-
-@Composable
 private fun Back(action: () -> Unit) {
     IconButton(onClick = action) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") }
-}
-
-@Composable
-private fun PlayPause(playing: Boolean, toggle: () -> Unit) {
-    IconButton(onClick = toggle) {
-        Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-            if (playing) "Pausar" else "Reproducir")
-    }
 }
 
 private fun Player.togglePlay() {
@@ -539,6 +783,7 @@ private fun Player.togglePlay() {
 }
 
 @OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NowPlaying(
     player: MediaController,
@@ -547,6 +792,8 @@ private fun NowPlaying(
     back: () -> Unit,
     favorite: () -> Unit,
     add: () -> Unit,
+    downloaded: Boolean,
+    download: () -> Unit,
     modifier: Modifier,
 ) {
     val track = state.track ?: return
@@ -561,13 +808,69 @@ private fun NowPlaying(
             delay(400)
         }
     }
-    LazyColumn(modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (showQueue) {
+        ModalBottomSheet(onDismissRequest = { showQueue = false }, containerColor = Panel) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Cola de reproducción", Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    IconButton(onClick = { showQueue = false }) { FigmaIcon(R.raw.nexvue_close, "Cerrar cola") }
+                }
+                Text("Sonando ahora", color = Lime, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                TrackRow(track, {})
+                Subheading("A continuación")
+                val upcoming = state.queue.indices.filter { it > state.queueIndex }
+                if (upcoming.isEmpty()) Text("No hay más canciones en la cola.", color = Muted)
+                LazyColumn(Modifier.heightIn(max = 370.dp)) {
+                    items(upcoming) { index ->
+                        val item = state.queue[index]
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                TrackRow(item, {
+                                    player.seekToDefaultPosition(index)
+                                    if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                                    player.play()
+                                })
+                            }
+                            IconButton(onClick = { player.moveMediaItem(index, index - 1) },
+                                enabled = index > state.queueIndex + 1) {
+                                FigmaIcon(R.raw.nexvue_up, "Subir en la cola", 18.dp)
+                            }
+                            IconButton(onClick = { player.removeMediaItem(index) }) {
+                                FigmaIcon(R.raw.nexvue_close, "Quitar de la cola", 18.dp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    LazyColumn(modifier.padding(horizontal = 26.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Back(back)
-                Text("En reproducción", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                IconButton(onClick = { showQueue = !showQueue }) {
-                    Icon(Icons.AutoMirrored.Filled.QueueMusic, if (showQueue) "Ocultar cola" else "Ver cola")
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = back) { FigmaIcon(R.raw.nexvue_down, "Minimizar reproductor") }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text("En reproducción", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+                IconButton(onClick = { showQueue = true }) { FigmaIcon(R.raw.nexvue_queue, "Ver cola") }
+            }
+        }
+        item {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (state.offlineOnly) {
+                    Text("Solo audio · Sin conexión", color = Lime, fontSize = 13.sp,
+                        modifier = Modifier.clip(CircleShape).background(Active).padding(horizontal = 16.dp, vertical = 8.dp))
+                } else {
+                    Row(Modifier.clip(CircleShape).background(Panel).padding(4.dp)) {
+                        listOf(false to "Solo audio", true to "Video").forEach { (video, title) ->
+                            val selected = state.video == video
+                            Box(
+                                Modifier.size(width = 88.dp, height = 31.dp).clip(CircleShape)
+                                    .background(if (selected) Active else Panel)
+                                    .clickable { player.switchMode(video) },
+                                contentAlignment = Alignment.Center,
+                            ) { Text(title, color = if (selected) Lime else Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
                 }
             }
         }
@@ -578,25 +881,26 @@ private fun NowPlaying(
                     update = { it.player = player },
                     onReset = null,
                     onRelease = { it.player = null },
-                    modifier = Modifier.fillMaxWidth().height(210.dp),
+                    modifier = Modifier.fillMaxWidth().height(224.dp).clip(RoundedCornerShape(20.dp)),
                 )
             } else {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Artwork(track.artwork, Modifier.fillMaxWidth(0.75f).aspectRatio(1f))
-                }
+                Artwork(track.artwork, Modifier.fillMaxWidth().aspectRatio(1f), radius = 22)
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(!state.video, { player.switchMode(false) }, { Text("Solo audio") })
-                FilterChip(state.video, { player.switchMode(true) }, { Text("Video") })
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TrackText(track, Modifier.weight(1f))
-                IconButton(onClick = favorite) {
-                    val marked = saved.favorites.any { it.url == track.url }
-                    Icon(if (marked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        if (marked) "Quitar de favoritos" else "Guardar en favoritos", tint = Lime)
+            Row(Modifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(track.title, fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = (-0.8).sp,
+                        fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(track.artist, color = Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                val marked = saved.favorites.any { it.url == track.url }
+                if (marked) {
+                    IconButton(onClick = favorite, modifier = Modifier.background(Raised, CircleShape)) {
+                        Icon(Icons.Default.Favorite, "Quitar de favoritos", tint = Lime)
+                    }
+                } else {
+                    RoundControl(R.raw.nexvue_heart, "Guardar en favoritos", favorite)
                 }
             }
             val fraction = if (duration == 0L) 0f else (position.toFloat() / duration).coerceIn(0f, 1f)
@@ -607,18 +911,39 @@ private fun NowPlaying(
                     scrub?.let { player.seekTo((duration * it).toLong()) }
                     scrub = null
                 },
+                colors = SliderDefaults.colors(activeTrackColor = Lime, thumbColor = Lime, inactiveTrackColor = Border),
                 enabled = duration > 0,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(time(position), color = Muted)
-                Text(time(duration), color = Muted)
+                Text(time(position), color = Muted, fontSize = 12.sp)
+                Text(time(duration), color = Muted, fontSize = 12.sp)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                IconButton(onClick = player::seekToPrevious) { Icon(Icons.Default.SkipPrevious, "Anterior") }
-                PlayPause(state.playing, player::togglePlay)
-                IconButton(onClick = player::seekToNext) { Icon(Icons.Default.SkipNext, "Siguiente") }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(21.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = player::seekToPrevious) { FigmaIcon(R.raw.nexvue_prev, "Anterior", 25.dp) }
+                RoundControl(if (state.playing) R.raw.nexvue_pause_accent else R.raw.nexvue_play_accent,
+                    if (state.playing) "Pausar" else "Reproducir", player::togglePlay, 66.dp, Lime)
+                IconButton(onClick = player::seekToNext) { FigmaIcon(R.raw.nexvue_next, "Siguiente", 25.dp) }
             }
-            TextButton(onClick = add) { Text("Guardar en una lista") }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = add) {
+                    FigmaIcon(R.raw.nexvue_plus, null, 18.dp)
+                    Text("Guardar en una lista", Modifier.padding(start = 7.dp), color = Paper)
+                }
+                TextButton(onClick = { showQueue = true }) {
+                    FigmaIcon(R.raw.nexvue_queue, null, 18.dp)
+                    Text("Cola", Modifier.padding(start = 7.dp), color = Paper)
+                }
+            }
+            TextButton(onClick = download) {
+                Icon(if (downloaded) Icons.Outlined.DownloadDone else Icons.Outlined.Download, null)
+                Text(if (downloaded) "Ver descarga" else "Descargar audio", Modifier.padding(start = 8.dp))
+            }
             if (state.loading) CircularProgressIndicator(Modifier.size(22.dp))
             if (state.failed) {
                 Text(if (state.video) "No se pudo reproducir el video. Prueba Solo audio."
@@ -626,46 +951,34 @@ private fun NowPlaying(
                 TextButton(onClick = { player.prepare(); player.play() }) { Text("Reintentar") }
             }
         }
-        if (showQueue) {
-            item { Heading("Cola") }
-            items(state.queue.size) { index ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
-                        TrackRow(state.queue[index], {
-                            player.seekToDefaultPosition(index)
-                            if (player.playbackState == Player.STATE_IDLE) player.prepare()
-                            player.play()
-                        })
-                    }
-                    if (index > 0) TextButton(onClick = { player.moveMediaItem(index, index - 1) }) { Text("Subir") }
-                    if (index != state.queueIndex) TextButton(onClick = { player.removeMediaItem(index) }) { Text("Quitar") }
-                }
-            }
-        }
     }
 }
 
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlaylistDialog(playlists: List<LocalPlaylist>, onDismiss: () -> Unit, add: (String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Guardar en una lista") },
-        text = {
-            Column {
-                if (playlists.isNotEmpty()) {
-                    LazyColumn(Modifier.height(108.dp)) {
-                        items(playlists) {
-                            TextButton(onClick = { add(it.name) }) { Text(it.name) }
-                        }
+    var name by rememberSaveable { mutableStateOf("") }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Guardar en una lista", Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                IconButton(onClick = onDismiss) { FigmaIcon(R.raw.nexvue_close, "Cerrar") }
+            }
+            if (playlists.isNotEmpty()) {
+                LazyColumn(Modifier.heightIn(max = 150.dp)) {
+                    items(playlists) { list ->
+                        DetailRow(R.raw.nexvue_library, list.name, "${list.tracks.size} canciones") { add(list.name) }
                     }
                 }
-                OutlinedTextField(name, { name = it }, label = { Text("Nueva lista") }, singleLine = true)
             }
-        },
-        confirmButton = { TextButton(onClick = { add(name) }, enabled = name.isNotBlank()) { Text("Guardar") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
-    )
+            OutlinedTextField(name, { name = it }, modifier = Modifier.fillMaxWidth(),
+                label = { Text("Nueva lista") }, singleLine = true, shape = RoundedCornerShape(14.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text("Cancelar") }
+                Button(onClick = { add(name) }, enabled = name.isNotBlank()) { Text("Guardar") }
+            }
+        }
+    }
 }
 
 private fun time(millis: Long): String {

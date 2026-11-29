@@ -12,6 +12,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -22,11 +23,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.silva.nexvue.MainActivity
 import com.silva.nexvue.NexvueApplication
-import com.silva.nexvue.data.DownloaderImpl
-import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
-import org.schabi.newpipe.extractor.stream.AudioTrackType
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.io.IOException
@@ -40,8 +37,8 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val http = DefaultHttpDataSource.Factory()
-        val source = ResolvingDataSource.Factory(http) { spec ->
-            if (spec.uri.scheme != "nexvue") spec else requestFor(spec, resolve(spec.uri))
+        val source = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, http)) { spec ->
+            if (spec.uri.scheme == "nexvue") resolveRequest(spec) else spec
         }
         player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(ProgressiveMediaSource.Factory(source))
@@ -82,7 +79,7 @@ class PlaybackService : MediaSessionService() {
                     controller: MediaSession.ControllerInfo,
                     mediaItems: MutableList<MediaItem>,
                 ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(
-                    mediaItems.mapNotNull { item -> item.track()?.mediaItem(item.isVideo()) }.toMutableList(),
+                    mediaItems.mapNotNull { item -> item.track()?.mediaItem(item.isVideo(), item.isOffline()) }.toMutableList(),
                 )
             })
             .build()
@@ -113,40 +110,25 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private fun resolve(uri: Uri): Uri {
-        val url = playbackUrl(uri) ?: throw IOException("Falta la dirección de la canción.")
+    private fun resolveRequest(spec: DataSpec): DataSpec {
+        val url = playbackUrl(spec.uri) ?: throw IOException("Falta la dirección de la canción.")
+        val videoMode = videoRequested(spec.uri)
+        if (!videoMode) {
+            val local = (application as NexvueApplication).offline.localAudio(url)
+            if (local != null) return spec.withUri(Uri.fromFile(local))
+            if (offlineRequested(spec.uri)) throw IOException("La descarga ya no está disponible.")
+        }
         val info = streamInfo(url)
         val video = info.videoStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
             .maxByOrNull { it.height }
-        val audio = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-            .maxWithOrNull(compareBy(
-                { it.audioTrackType == null || it.audioTrackType == AudioTrackType.ORIGINAL },
-                { it.format == MediaFormat.M4A },
-                { it.averageBitrate },
-            ))
-        val stream = if (videoRequested(uri)) video else audio ?: video
-        return Uri.parse(stream?.content ?: throw IOException("No hay un formato reproducible disponible."))
-    }
-
-    private fun requestFor(spec: DataSpec, audioOrVideo: Uri): DataSpec {
-        val url = audioOrVideo.toString()
-        val agent = if (YoutubeParsingHelper.isVisionOsStreamingUrl(url)) {
-            YoutubeParsingHelper.getVisionOsUserAgent(null)
-        } else {
-            DownloaderImpl.USER_AGENT
-        }
-        val headers = spec.httpRequestHeaders.toMutableMap()
-        headers["User-Agent"] = agent
-        if (YoutubeParsingHelper.isWebStreamingUrl(url)) {
-            headers["Origin"] = "https://www.youtube.com"
-            headers["Referer"] = "https://www.youtube.com/"
-        }
-        // Conserva el transporte de Vidtube para las URLs de reproducción de YouTube.
+        val audio = MusicStreams.audio(info).firstOrNull()
+        val stream = if (videoMode) video else audio ?: video
+        val address = stream?.content ?: throw IOException("No hay un formato reproducible disponible.")
         return spec.buildUpon()
-            .setUri(audioOrVideo)
-            .setHttpRequestHeaders(headers)
+            .setUri(Uri.parse(address))
+            .setHttpRequestHeaders(spec.httpRequestHeaders + MusicStreams.headers(address))
             .setHttpMethod(DataSpec.HTTP_METHOD_POST)
-            .setHttpBody(byteArrayOf(0x78, 0))
+            .setHttpBody(MusicStreams.postBody)
             .build()
     }
 }

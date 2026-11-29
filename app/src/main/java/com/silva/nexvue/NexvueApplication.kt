@@ -3,6 +3,7 @@ package com.silva.nexvue
 import android.app.Application
 import com.silva.nexvue.data.DownloaderImpl
 import com.silva.nexvue.data.MusicLibrary
+import com.silva.nexvue.data.OfflineDownloads
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
@@ -10,6 +11,9 @@ import java.util.Locale
 
 class NexvueApplication : Application() {
     lateinit var library: MusicLibrary
+        private set
+
+    lateinit var offline: OfflineDownloads
         private set
 
     override fun onCreate() {
@@ -22,5 +26,6 @@ class NexvueApplication : Application() {
             ContentCountry(country),
         )
         library = MusicLibrary(this)
+        offline = OfflineDownloads(this)
     }
 }

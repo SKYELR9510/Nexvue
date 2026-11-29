@@ -9,11 +9,12 @@ import com.silva.nexvue.data.Track
 private const val SCHEME = "nexvue"
 private const val TRACK_URL = "url"
 private const val VIDEO = "video"
+private const val OFFLINE = "offline"
 
-fun Track.mediaItem(video: Boolean = false): MediaItem {
+fun Track.mediaItem(video: Boolean = false, offlineOnly: Boolean = false): MediaItem {
     val uri = Uri.Builder().scheme(SCHEME).authority("track")
         .appendQueryParameter(TRACK_URL, url).appendQueryParameter(VIDEO, video.toString())
-        .build()
+        .appendQueryParameter(OFFLINE, offlineOnly.toString()).build()
     val metadata = MediaMetadata.Builder().setTitle(title).setArtist(artist)
         .setArtworkUri(artwork?.let(Uri::parse)).build()
     return MediaItem.Builder().setMediaId(uri.toString()).setUri(uri).setMediaMetadata(metadata).build()
@@ -31,14 +32,18 @@ fun MediaItem.track(): Track? {
         mediaMetadata.artworkUri?.toString())
 }
 
+fun MediaItem.isOffline(): Boolean = offlineRequested(Uri.parse(mediaId))
+
 fun MediaItem.isVideo(): Boolean = videoRequested(Uri.parse(mediaId))
 
 fun playbackUrl(uri: Uri) = uri.getQueryParameter(TRACK_URL)
 fun videoRequested(uri: Uri) = uri.isHierarchical && uri.getQueryParameter(VIDEO) == "true"
 
-fun Player.playTracks(tracks: List<Track>, start: Int = 0) {
+fun offlineRequested(uri: Uri) = uri.isHierarchical && uri.getQueryParameter(OFFLINE) == "true"
+
+fun Player.playTracks(tracks: List<Track>, start: Int = 0, offlineOnly: Boolean = false) {
     if (start !in tracks.indices) return
-    setMediaItems(tracks.map { it.mediaItem() }, start, 0L)
+    setMediaItems(tracks.map { it.mediaItem(offlineOnly = offlineOnly) }, start, 0L)
     prepare()
     play()
 }
@@ -49,7 +54,7 @@ fun Player.enqueue(track: Track) {
 
 fun Player.switchMode(video: Boolean) {
     val current = currentMediaItem ?: return
-    if (current.isVideo() == video) return
+    if (current.isVideo() == video || current.isOffline()) return
     val track = current.track() ?: return
     val itemIndex = currentMediaItemIndex
     val position = currentPosition.coerceAtLeast(0L)

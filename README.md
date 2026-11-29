@@ -4,6 +4,12 @@ Aplicación Android de música con búsqueda de canciones, álbumes, artistas y 
 
 La aplicación utiliza el identificador `com.silva.nexvue` y se instala junto con Vidtube. Android mínimo 8.0. La biblioteca se guarda en el dispositivo y no requiere inicio de sesión.
 
+## Escuchar sin conexión
+
+Desde el menú de una canción o el reproductor, toca **Descargar audio**. Cuando termine, abre **Biblioteca → Descargas**. Allí puedes escuchar una canción, reproducir todas las descargas, cancelar una transferencia en curso o liberar espacio eliminando una copia local.
+
+Nexvue conserva las descargas en el almacenamiento privado de la app. La reproducción desde Descargas utiliza el archivo local. El modo Video requiere conexión.
+
 ## Compilar
 
 Con JDK 17 y Android SDK 35, ejecutar `./gradlew lintDebug assembleDebug`. En Windows, usar `.\gradlew.bat lintDebug assembleDebug`. La APK queda en `app/build/outputs/apk/debug/app-debug.apk`.
