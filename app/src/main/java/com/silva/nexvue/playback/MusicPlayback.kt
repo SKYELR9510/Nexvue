@@ -1,0 +1,56 @@
+package com.silva.nexvue.playback
+
+import android.net.Uri
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import com.silva.nexvue.data.Track
+
+private const val SCHEME = "nexvue"
+private const val TRACK_URL = "url"
+private const val VIDEO = "video"
+
+fun Track.mediaItem(video: Boolean = false): MediaItem {
+    val uri = Uri.Builder().scheme(SCHEME).authority("track")
+        .appendQueryParameter(TRACK_URL, url).appendQueryParameter(VIDEO, video.toString())
+        .build()
+    val metadata = MediaMetadata.Builder().setTitle(title).setArtist(artist)
+        .setArtworkUri(artwork?.let(Uri::parse)).build()
+    return MediaItem.Builder().setMediaId(uri.toString()).setUri(uri).setMediaMetadata(metadata).build()
+}
+
+fun MediaItem.track(): Track? {
+    val url = Uri.parse(mediaId).getQueryParameter(TRACK_URL) ?: return null
+    return Track(url, mediaMetadata.title.toString(), mediaMetadata.artist?.toString().orEmpty(),
+        mediaMetadata.artworkUri?.toString())
+}
+
+fun MediaItem.isVideo(): Boolean = Uri.parse(mediaId).getQueryParameter(VIDEO) == "true"
+
+fun playbackUrl(uri: Uri) = uri.getQueryParameter(TRACK_URL)
+fun videoRequested(uri: Uri) = uri.getQueryParameter(VIDEO) == "true"
+
+fun Player.playTracks(tracks: List<Track>, start: Int = 0) {
+    if (start !in tracks.indices) return
+    setMediaItems(tracks.map { it.mediaItem() }, start, 0L)
+    prepare()
+    play()
+}
+
+fun Player.enqueue(track: Track) {
+    if (mediaItemCount == 0) playTracks(listOf(track)) else addMediaItem(track.mediaItem())
+}
+
+fun Player.switchMode(video: Boolean) {
+    val current = currentMediaItem ?: return
+    if (current.isVideo() == video) return
+    val track = current.track() ?: return
+    val itemIndex = currentMediaItemIndex
+    val position = currentPosition.coerceAtLeast(0L)
+    val playing = playWhenReady
+    val items = MutableList(mediaItemCount) { getMediaItemAt(it) }
+    items[itemIndex] = track.mediaItem(video)
+    setMediaItems(items, itemIndex, position)
+    prepare()
+    playWhenReady = playing
+}

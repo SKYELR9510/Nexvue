@@ -1,3 +1,11 @@
 # Nexvue
 
-Aplicación independiente de música para Android.
+Aplicación Android de música con búsqueda de canciones, álbumes, artistas y listas, cola y biblioteca local. Usa el extractor de NewPipe y un reproductor Media3. El cliente HTTP y la estructura de Gradle parten de [Vidtube](https://github.com/SKYELR9510/Vidtube-/tree/9bf853392c2a1db7bc6baa0db6c71eebc569b6a2).
+
+La aplicación utiliza el identificador `com.silva.nexvue` y se instala junto con Vidtube. Android mínimo 8.0. La biblioteca se guarda en el dispositivo y no requiere inicio de sesión.
+
+## Compilar
+
+Con JDK 17 y Android SDK 35, ejecutar `./gradlew lintDebug assembleDebug`. En Windows, usar `.\gradlew.bat lintDebug assembleDebug`. La APK queda en `app/build/outputs/apk/debug/app-debug.apk`.
+
+La búsqueda y la reproducción dependen de los flujos públicos que NewPipe Extractor pueda resolver. El modo Video requiere un flujo que incluya audio y video.
