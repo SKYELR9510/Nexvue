@@ -2,6 +2,7 @@ package com.silva.nexvue
 
 import android.content.ComponentName
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -138,8 +139,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        val future = MediaController.Builder(this, token).buildAsync()
+        val future = try {
+            val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
+            MediaController.Builder(this, token).buildAsync()
+        } catch (error: IllegalArgumentException) {
+            Log.e("Nexvue", "No se pudo iniciar la conexión con el reproductor", error)
+            connectionFailed = true
+            return
+        }
+        connectionFailed = false
         controllerFuture = future
         future.addListener({
             if (controllerFuture === future) {
