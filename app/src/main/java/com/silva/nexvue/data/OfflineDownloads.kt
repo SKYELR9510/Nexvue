@@ -134,9 +134,6 @@ class OfflineDownloads(context: Context) {
                     if (response.code == 206 && (expected <= 0 || range != "bytes 0-${expected - 1}/$expected")) {
                         throw IOException("El servidor entregó una pista incompleta.")
                     }
-                    if (expected > 0 && expected > file.parentFile!!.usableSpace) {
-                        throw IOException("No hay espacio suficiente.")
-                    }
                     var total = 0L
                     var last = -1
                     body.byteStream().use { source ->
