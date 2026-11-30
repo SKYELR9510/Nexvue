@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -1136,12 +1137,13 @@ private fun NowPlaying(
                         modifier = Modifier.fillMaxWidth().height(224.dp).clip(RoundedCornerShape(20.dp)),
                     )
                 } else {
-                    Box(
-                        Modifier.fillMaxWidth().heightIn(max = 282.dp).aspectRatio(1f)
-                            .clip(RoundedCornerShape(24.dp)).border(1.dp, Border, RoundedCornerShape(24.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Artwork(track.artwork, Modifier.fillMaxSize(), radius = 24)
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Artwork(
+                            track.artwork,
+                            Modifier.widthIn(max = 282.dp).fillMaxWidth().aspectRatio(1f)
+                                .border(1.dp, Border, RoundedCornerShape(24.dp)),
+                            radius = 24,
+                        )
                     }
                 }
             }

@@ -12,14 +12,17 @@ android {
         applicationId = "com.silva.nexvue"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.4.1"
+        versionCode = 8
+        versionName = "0.4.2"
         manifestPlaceholders["nexvueLabel"] = "Nexvue"
     }
 
     buildTypes {
         debug {
-            if (providers.gradleProperty("nexvuePremiumReview").orNull == "true") {
+            if (providers.gradleProperty("nexvuePlayerReview").orNull == "true") {
+                applicationIdSuffix = ".player"
+                manifestPlaceholders["nexvueLabel"] = "Nexvue Premium Prueba"
+            } else if (providers.gradleProperty("nexvuePremiumReview").orNull == "true") {
                 applicationIdSuffix = ".premium"
                 manifestPlaceholders["nexvueLabel"] = "Nexvue Premium"
             } else if (providers.gradleProperty("nexvueFigmaReview").orNull == "true") {
