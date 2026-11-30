@@ -34,3 +34,5 @@ Para una instalación de prueba paralela que conserve la instalación anterior, 
 Para compilar la variante de prueba con almacenamiento propio, usa `./gradlew :app:assembleDebug -PnexvuePremiumReview=true`.
 
 En la versión 0.4.1, **Letra** está en la barra fija del reproductor junto a Cola y Temporizador. La letra se sincroniza y permite saltar a un verso cuando la fuente incluye marcas de tiempo.
+
+En 0.5.0, Inicio carga estanterías desde el catálogo, tomando pistas de listas de éxitos y buscando artistas y lanzamientos a partir de esa selección. Las estaciones crean una cola por género. El reproductor y el minirreproductor extraen y animan los colores de cada portada, también cuando la imagen está guardada junto a la descarga.

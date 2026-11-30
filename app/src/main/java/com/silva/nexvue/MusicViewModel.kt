@@ -1,10 +1,13 @@
 package com.silva.nexvue
 
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.silva.nexvue.data.HomeCatalog
+import com.silva.nexvue.data.loadHomeCatalog
 import com.silva.nexvue.data.MusicCatalog
 import com.silva.nexvue.data.MusicFilter
 import com.silva.nexvue.data.MusicResult
@@ -23,6 +26,8 @@ class MusicViewModel : ViewModel() {
         private set
     var collection by mutableStateOf<MusicResult.Collection?>(null)
         private set
+    var collectionFilter by mutableStateOf(MusicFilter.PLAYLISTS)
+        private set
     var collectionTracks by mutableStateOf<List<Track>>(emptyList())
         private set
     var busy by mutableStateOf(false)
@@ -35,6 +40,34 @@ class MusicViewModel : ViewModel() {
         private set
     private var next: (suspend () -> SearchPage)? = null
     private var request: Job? = null
+
+    internal var home by mutableStateOf<HomeCatalog?>(null)
+        private set
+    internal var homeBusy by mutableStateOf(false)
+        private set
+    private var homeLoadedAt: Long? = null
+
+    internal fun refreshHome(force: Boolean = false) {
+        if (homeBusy) return
+        if (!force && homeLoadedAt?.let { SystemClock.elapsedRealtime() - it < 15 * 60_000 } == true) return
+        homeBusy = true
+        viewModelScope.launch {
+            try {
+                val catalog = loadHomeCatalog()
+                val previous = home
+                home = HomeCatalog(
+                    catalog.songs.ifEmpty { previous?.songs.orEmpty() },
+                    catalog.artists.ifEmpty { previous?.artists.orEmpty() },
+                    catalog.albums.ifEmpty { previous?.albums.orEmpty() },
+                    catalog.playlists.ifEmpty { previous?.playlists.orEmpty() },
+                )
+                homeLoadedAt = SystemClock.elapsedRealtime()
+            } finally {
+                homeBusy = false
+            }
+        }
+    }
+
 
     fun clearSearch() {
         request?.cancel()
@@ -67,8 +100,9 @@ class MusicViewModel : ViewModel() {
         load("No se pudo cargar la siguiente página.") { applyPage(loader()) }
     }
 
-    fun open(result: MusicResult.Collection) {
+    fun open(result: MusicResult.Collection, kind: MusicFilter = filter) {
         collection = result
+        collectionFilter = kind
         collectionTracks = emptyList()
         load("No se pudo abrir «${result.title}».") {
             collectionTracks = MusicCatalog.tracks(result)

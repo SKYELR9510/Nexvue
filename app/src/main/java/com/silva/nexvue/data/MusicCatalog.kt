@@ -52,7 +52,7 @@ object MusicCatalog {
         }
     }
 
-    suspend fun tracks(collection: MusicResult.Collection): List<Track> =
+    suspend fun tracks(collection: MusicResult.Collection, limit: Int = Int.MAX_VALUE): List<Track> =
         withContext(Dispatchers.IO) {
             val items = if (collection.artist) {
                 val channel = ChannelInfo.getInfo(youtube, collection.url)
@@ -64,7 +64,7 @@ object MusicCatalog {
                 val tracks = info.relatedItems.toMutableList()
                 var nextPage: Page? = info.nextPage
                 var pages = 0
-                while (nextPage != null && Page.isValid(nextPage) && pages < 4) {
+                while (nextPage != null && Page.isValid(nextPage) && pages < 4 && tracks.size < limit) {
                     val page = PlaylistInfo.getMoreItems(youtube, info.url, nextPage)
                     tracks.addAll(page.items)
                     nextPage = page.nextPage
@@ -72,7 +72,7 @@ object MusicCatalog {
                 }
                 tracks
             }
-            items.filterIsInstance<StreamInfoItem>().map(::track).distinctBy(Track::url)
+            items.filterIsInstance<StreamInfoItem>().map(::track).distinctBy(Track::url).take(limit)
         }
 
     suspend fun radio(seed: Track): List<Track> = withContext(Dispatchers.IO) {
