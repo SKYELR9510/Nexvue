@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -129,7 +130,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         setContent {
             MaterialTheme(colorScheme = NexvueColors) {
                 Nexvue(
@@ -531,6 +535,25 @@ private fun Home(
                         CollectionCard(track.title, track.artist, track.artwork, Modifier.size(140.dp)) {
                             play(saved.recent, saved.recent.indexOf(track))
                         }
+                    }
+                }
+            }
+        }
+        item { Subheading("Explorar selecciones") }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(
+                    Triple("Ritmos de Perú", "cumbia peruana", Color(0xFF322941)),
+                    Triple("Calma acústica", "guitarra acústica chill", Color(0xFF162F40)),
+                ).forEach { (title, query, tone) ->
+                    Column(
+                        Modifier.weight(1f).height(87.dp).clip(RoundedCornerShape(14.dp))
+                            .background(Brush.horizontalGradient(listOf(tone, Panel)))
+                            .clickable { discover(query) }.padding(12.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        FigmaIcon(R.raw.nexvue_wave, null, 19.dp)
+                        Text(title, fontWeight = FontWeight.Bold, color = Paper, maxLines = 2)
                     }
                 }
             }
