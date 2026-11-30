@@ -28,6 +28,8 @@ import org.json.JSONObject
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 data class OfflineTrack(val track: Track, val bytes: Long)
 data class OfflineProgress(val track: Track, val percent: Int?)
@@ -41,6 +43,7 @@ data class OfflineState(
 class OfflineDownloads(context: Context) {
     private val root = File(context.filesDir, "offline")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val downloadSlots = Semaphore(2)
     private val jobs = mutableMapOf<String, Job>()
     private val requests = ConcurrentHashMap<String, Call>()
     private val current = MutableStateFlow(OfflineState())
@@ -66,13 +69,15 @@ class OfflineDownloads(context: Context) {
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 loadSaved.join()
-                val entry = withContext(Dispatchers.IO) {
-                    staging.deleteRecursively()
-                    if (!staging.mkdirs()) throw IOException("No se pudo preparar el almacenamiento.")
-                    fetchAudio(track, File(staging, "audio"))
-                    cacheArtwork(track, File(staging, "artwork"))
-                    writeTrack(track, staging)
-                    OfflineTrack(track, File(staging, "audio").length())
+                val entry = downloadSlots.withPermit {
+                    withContext(Dispatchers.IO) {
+                        staging.deleteRecursively()
+                        if (!staging.mkdirs()) throw IOException("No se pudo preparar el almacenamiento.")
+                        fetchAudio(track, File(staging, "audio"))
+                        cacheArtwork(track, File(staging, "artwork"))
+                        writeTrack(track, staging)
+                        OfflineTrack(track, File(staging, "audio").length())
+                    }
                 }
                 if (!staging.renameTo(destination)) throw IOException("No se pudo guardar la canción.")
                 current.update { it.copy(ready = listOf(withLocalArtwork(entry)) + it.ready, message = "Descarga completada") }

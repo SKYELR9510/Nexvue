@@ -21,3 +21,14 @@ La búsqueda y la reproducción dependen de los flujos públicos que NewPipe Ext
 En el reproductor, **Más controles** reúne el modo aleatorio, repetición de la cola o de una pista, temporizador y letras cuando LRCLIB encuentra una coincidencia. El menú de canción permite reproducir a continuación y compartir su enlace. En Biblioteca, abre **Opciones de biblioteca → Buscar y filtrar** para buscar y ordenar. Descargas también permite buscar y ordenar, y las listas locales admiten creación, edición del nombre y retirada de canciones.
 
 Para una instalación de prueba paralela que conserve la instalación anterior, compila con `./gradlew :app:assembleDebug -PnexvueSideBySide=true`. Android mostrará esa variante como **Nexvue Prueba**, con una biblioteca independiente.
+
+## Nexvue Premium 0.4.0
+
+- **Tu sesión**, en Inicio, arma una cola local de hasta 30 canciones con favoritos, historial y listas. El mismo inicio abre Descargas con un toque.
+- **Radio de canción** carga las pistas relacionadas que entrega el catálogo. Está disponible desde el menú de pista y desde Más controles.
+- **Videos** permite buscar videos musicales e iniciar su reproducción en modo Video.
+- En **Más controles**, la ficha muestra los datos disponibles del formato seleccionado por el reproductor y permite cambiar la velocidad.
+- **Descargar lista** guarda todas las pistas disponibles para escuchar sin conexión, con dos transferencias simultáneas.
+- **Fijar en biblioteca**, en el menú de una lista propia, la mantiene al principio de la colección.
+
+Para compilar la variante de prueba con almacenamiento propio, usa `./gradlew :app:assembleDebug -PnexvuePremiumReview=true`.

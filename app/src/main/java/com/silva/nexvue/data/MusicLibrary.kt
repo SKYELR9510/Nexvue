@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class LocalPlaylist(val name: String, val tracks: List<Track>)
+data class LocalPlaylist(val name: String, val tracks: List<Track>, val pinned: Boolean = false)
 
 data class LibraryState(
     val favorites: List<Track> = emptyList(),
@@ -63,6 +63,12 @@ class MusicLibrary(context: Context) {
         return true
     }
 
+    fun togglePlaylistPinned(name: String) = change { library ->
+        library.copy(playlists = library.playlists.map { list ->
+            if (list.name == name) list.copy(pinned = !list.pinned) else list
+        })
+    }
+
     fun removeFromPlaylist(name: String, url: String) = change { library ->
         library.copy(playlists = library.playlists.map { list ->
             if (list.name == name) list.copy(tracks = list.tracks.filterNot { it.url == url }) else list
@@ -88,7 +94,7 @@ class MusicLibrary(context: Context) {
         current.value = next
         val playlists = JSONArray()
         next.playlists.forEach {
-            playlists.put(JSONObject().put("name", it.name).put("tracks", encode(it.tracks)))
+            playlists.put(JSONObject().put("name", it.name).put("tracks", encode(it.tracks)).put("pinned", it.pinned))
         }
         val json = JSONObject()
             .put("favorites", encode(next.favorites))
@@ -110,7 +116,7 @@ class MusicLibrary(context: Context) {
             playlists = List(playlists?.length() ?: 0) { index -> playlists?.optJSONObject(index) }
                 .mapNotNull { list ->
                     val name = list?.optString("name").orEmpty()
-                    if (name.isBlank()) null else LocalPlaylist(name, decode(list?.optJSONArray("tracks")))
+                    if (name.isBlank()) null else LocalPlaylist(name, decode(list?.optJSONArray("tracks")), list?.optBoolean("pinned") == true)
                 },
         )
     }
@@ -130,4 +136,19 @@ class MusicLibrary(context: Context) {
                 it.optString("artwork").takeIf(String::isNotBlank),
             )
         }
+}
+
+private const val MIX_LIMIT = 30
+
+internal fun LibraryState.sessionMix(): List<Track> {
+    val sources = listOf(favorites, recent, playlists.flatMap { it.tracks })
+    return buildList {
+        val seen = HashSet<String>()
+        repeat(sources.maxOf { it.size }) { index ->
+            sources.forEach { source ->
+                source.getOrNull(index)?.let { if (seen.add(it.url)) add(it) }
+            }
+            if (size >= MIX_LIMIT) return@buildList
+        }
+    }.take(MIX_LIMIT)
 }

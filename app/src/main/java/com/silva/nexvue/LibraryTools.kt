@@ -62,6 +62,8 @@ internal fun PlaylistDetail(
     rename: () -> Unit,
     delete: () -> Unit,
     removeTrack: (String) -> Unit,
+    togglePinned: () -> Unit,
+    downloadList: () -> Unit,
     play: (List<Track>, Int) -> Unit,
     options: (Track) -> Unit,
 ) {
@@ -98,6 +100,10 @@ internal fun PlaylistDetail(
                 androidx.compose.foundation.layout.Box {
                     IconButton(onClick = { showActions = true }) { FigmaIcon(R.raw.nexvue_more, "Opciones de lista") }
                     DropdownMenu(expanded = showActions, onDismissRequest = { showActions = false }) {
+                        DropdownMenuItem(
+                            text = { Text(if (list.pinned) "Desfijar lista" else "Fijar en biblioteca") },
+                            onClick = { showActions = false; togglePinned() },
+                        )
                         DropdownMenuItem(text = { Text("Renombrar") }, onClick = { showActions = false; rename() },
                             leadingIcon = { Icon(Icons.Outlined.Edit, null) })
                         DropdownMenuItem(text = { Text("Eliminar lista") }, onClick = { showActions = false; confirmDelete = true })
@@ -112,7 +118,14 @@ internal fun PlaylistDetail(
                 placeholder = { Text("Buscar en esta lista") }, singleLine = true)
         }
         if (tracks.isNotEmpty()) item {
-            Button(onClick = { play(tracks, 0) }, modifier = Modifier.padding(top = 4.dp)) { Text("Reproducir todo") }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(onClick = { play(tracks, 0) }) { Text("Reproducir todo") }
+                TextButton(onClick = downloadList) { Text("Descargar lista") }
+            }
         }
         if (tracks.isEmpty()) item {
             Text(if (query.isBlank()) "Añade canciones desde el menú de una pista." else "Sin resultados.", color = Muted)

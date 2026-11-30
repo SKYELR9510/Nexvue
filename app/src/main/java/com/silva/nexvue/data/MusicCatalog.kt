@@ -13,12 +13,14 @@ import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory as Filters
+import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 data class Track(val url: String, val title: String, val artist: String, val artwork: String?)
 
 enum class MusicFilter(val label: String, val queryFilter: String) {
     SONGS("Canciones", Filters.MUSIC_SONGS),
+    VIDEOS("Videos", Filters.MUSIC_VIDEOS),
     ALBUMS("Álbumes", Filters.MUSIC_ALBUMS),
     ARTISTS("Artistas", Filters.MUSIC_ARTISTS),
     PLAYLISTS("Listas", Filters.MUSIC_PLAYLISTS),
@@ -72,6 +74,15 @@ object MusicCatalog {
             }
             items.filterIsInstance<StreamInfoItem>().map(::track).distinctBy(Track::url)
         }
+
+    suspend fun radio(seed: Track): List<Track> = withContext(Dispatchers.IO) {
+        StreamInfo.getInfo(youtube, seed.url).relatedItems
+            .filterIsInstance<StreamInfoItem>()
+            .map(::track)
+            .distinctBy(Track::url)
+            .filterNot { it.url == seed.url }
+            .take(30)
+    }
 
     private fun result(item: org.schabi.newpipe.extractor.InfoItem): MusicResult? = when (item) {
         is StreamInfoItem -> MusicResult.Song(track(item))

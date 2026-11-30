@@ -41,9 +41,9 @@ fun videoRequested(uri: Uri) = uri.isHierarchical && uri.getQueryParameter(VIDEO
 
 fun offlineRequested(uri: Uri) = uri.isHierarchical && uri.getQueryParameter(OFFLINE) == "true"
 
-fun Player.playTracks(tracks: List<Track>, start: Int = 0, offlineOnly: Boolean = false) {
+fun Player.playTracks(tracks: List<Track>, start: Int = 0, offlineOnly: Boolean = false, video: Boolean = false) {
     if (start !in tracks.indices) return
-    setMediaItems(tracks.map { it.mediaItem(offlineOnly = offlineOnly) }, start, 0L)
+    setMediaItems(tracks.map { it.mediaItem(video = video && !offlineOnly, offlineOnly = offlineOnly) }, start, 0L)
     prepare()
     play()
 }

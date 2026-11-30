@@ -109,6 +109,7 @@ import com.silva.nexvue.data.MusicLibrary
 import com.silva.nexvue.data.MusicResult
 import com.silva.nexvue.data.OfflineDownloads
 import com.silva.nexvue.data.Track
+import com.silva.nexvue.data.sessionMix
 import com.silva.nexvue.playback.PlaybackService
 import com.silva.nexvue.playback.SleepTimer
 import com.silva.nexvue.playback.upcomingIndices
@@ -192,6 +193,8 @@ private data class PlaybackState(
     val shuffle: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val queueIndex: Int = -1,
+    val details: PlaybackDetails = PlaybackDetails(null, null),
+    val speed: Float = 1f,
 )
 
 private fun Player.snapshot() = PlaybackState(
@@ -206,6 +209,8 @@ private fun Player.snapshot() = PlaybackState(
     shuffle = shuffleModeEnabled,
     repeatMode = repeatMode,
     queueIndex = currentMediaItemIndex,
+    details = playbackDetails(),
+    speed = playbackParameters.speed,
 )
 
 @Composable
@@ -223,6 +228,7 @@ private fun Nexvue(
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
     val context = LocalContext.current
     var optionsTrack by remember { mutableStateOf<Track?>(null) }
+    var radioTrack by remember { mutableStateOf<Track?>(null) }
     val offline by downloads.state.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
     LaunchedEffect(offline.message) {
@@ -249,11 +255,17 @@ private fun Nexvue(
         player?.addListener(listener)
         onDispose { player?.removeListener(listener) }
     }
-    fun start(tracks: List<Track>, index: Int = 0, offlineOnly: Boolean = false, shuffle: Boolean? = null) {
+    fun start(
+        tracks: List<Track>,
+        index: Int = 0,
+        offlineOnly: Boolean = false,
+        shuffle: Boolean? = null,
+        video: Boolean = false,
+    ) {
         val connected = player ?: return
         if (tracks.isEmpty()) return
         if (shuffle != null) connected.shuffleModeEnabled = shuffle
-        connected.playTracks(tracks, index, offlineOnly)
+        connected.playTracks(tracks, index, offlineOnly, video)
         nowPlaying = true
     }
     fun openDownloads() {
@@ -310,6 +322,7 @@ private fun Nexvue(
             add = { optionsTrack = null; addTrack = track },
             saveFavorite = { library.toggleFavorite(track); optionsTrack = null },
             isFavorite = saved.favorites.any { it.url == track.url },
+            radio = { optionsTrack = null; radioTrack = track },
             share = {
                 optionsTrack = null
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
@@ -328,6 +341,12 @@ private fun Nexvue(
                 openDownloads()
             },
         )
+    }
+    radioTrack?.let { seed ->
+        RadioSheet(seed, { radioTrack = null }) { related, index ->
+            radioTrack = null
+            start(related, index, shuffle = false)
+        }
     }
     addTrack?.let { track ->
         PlaylistDialog(saved.playlists, onDismiss = { addTrack = null }) { name ->
@@ -358,16 +377,26 @@ private fun Nexvue(
                     nowPlaying = false
                     openDownloads()
                 },
+                radio = { radioTrack = current },
                 timer = timer, modifier = modifier)
         } else {
             Column(modifier = modifier.padding(horizontal = 20.dp)) {
                 if (connectionFailed) Text("No se pudo conectar al reproductor. Vuelve a abrir Nexvue.",
                     color = MaterialTheme.colorScheme.error)
                 when (section) {
-                    Section.HOME -> Home(saved, { discover(it) }, { discover("indie electrónica soul", MusicFilter.PLAYLISTS) },
-                        { section = Section.SEARCH }, play, { optionsTrack = it })
-                    Section.SEARCH -> Search(model, saved, play, { optionsTrack = it }, ::openDownloads,
-                        library::recordSearch, library::clearSearches)
+                    Section.HOME -> Home(
+                        saved = saved,
+                        discover = { discover(it) },
+                        exploreSession = { discover("indie electrónica soul", MusicFilter.PLAYLISTS) },
+                        search = { section = Section.SEARCH },
+                        downloads = ::openDownloads,
+                        startMix = { tracks -> start(tracks, shuffle = false) },
+                        play = play,
+                        options = { optionsTrack = it },
+                    )
+                    Section.SEARCH -> Search(model, saved,
+                        { tracks, index -> start(tracks, index, video = model.filter == MusicFilter.VIDEOS) },
+                        { optionsTrack = it }, ::openDownloads, library::recordSearch, library::clearSearches)
                     Section.DOWNLOADS -> DownloadsScreen(offline, { section = Section.LIBRARY },
                         { section = Section.SEARCH }, { tracks, index -> start(tracks, index, offlineOnly = true) },
                         downloads::cancel, downloads::remove)
@@ -379,6 +408,11 @@ private fun Nexvue(
                         PlaylistDetail(userList, back = { userListName = null }, rename = { listEditor = true },
                             delete = { library.deletePlaylist(userList.name); userListName = null },
                             removeTrack = { library.removeFromPlaylist(userList.name, it) },
+                            togglePinned = { library.togglePlaylistPinned(userList.name) },
+                            downloadList = {
+                                userList.tracks.forEach(downloads::download)
+                                openDownloads()
+                            },
                             play = play, options = { optionsTrack = it })
                     }
                 }
@@ -462,6 +496,8 @@ private fun Home(
     discover: (String) -> Unit,
     exploreSession: () -> Unit,
     search: () -> Unit,
+    downloads: () -> Unit,
+    startMix: (List<Track>) -> Unit,
     play: (List<Track>, Int) -> Unit,
     options: (Track) -> Unit,
 ) {
@@ -480,6 +516,17 @@ private fun Home(
                     letterSpacing = (-1).sp, fontWeight = FontWeight.Bold)
                 Text("Elige un género o retoma lo que escuchabas.", color = Muted, fontSize = 13.sp)
             }
+        }
+        item {
+            val mix = remember(saved) { saved.sessionMix() }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HomeAction("Tu sesión", R.raw.nexvue_play_accent, Modifier.weight(1f), mix.isNotEmpty()) {
+                    startMix(mix)
+                }
+                HomeAction("Descargas", R.raw.nexvue_library, Modifier.weight(1f), onClick = downloads)
+            }
+            if (mix.isEmpty()) Text("Tu sesión se crea cuando empieces a escuchar o guardar música.",
+                color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
         }
         item {
             Box(
@@ -522,6 +569,20 @@ private fun Home(
             } }
         }
         item { Spacer(Modifier.height(8.dp)) }
+    }
+}
+
+@Composable
+private fun HomeAction(title: String, icon: Int, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    Row(
+        modifier.heightIn(min = 50.dp).clip(RoundedCornerShape(12.dp))
+            .background(if (enabled) Active else Panel)
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FigmaIcon(icon, null, 18.dp)
+        Text(title, fontWeight = FontWeight.SemiBold, color = if (enabled) Paper else Muted, fontSize = 13.sp)
     }
 }
 
@@ -725,6 +786,7 @@ private fun Library(
     }
     val selectedLists = saved.playlists.filter { it.name.contains(term, true) }
         .let { if (alphabetical) it.sortedBy { list -> list.name.lowercase() } else it }
+        .sortedByDescending { it.pinned }
     val favorites = filtered(saved.favorites)
     val recent = filtered(saved.recent)
     LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -790,7 +852,7 @@ private fun Library(
             items(selectedLists.chunked(2)) { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     pair.forEach { list ->
-                        CollectionCard(list.name, "Lista propia · ${songsLabel(list.tracks.size)}",
+                        CollectionCard(list.name, "${if (list.pinned) "Fijada" else "Lista propia"} · ${songsLabel(list.tracks.size)}",
                             list.tracks.firstOrNull()?.artwork, Modifier.weight(1f)) { open(list.name) }
                     }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -852,6 +914,7 @@ private fun SongOptions(
     next: () -> Unit,
     saveFavorite: () -> Unit,
     isFavorite: Boolean,
+    radio: () -> Unit,
     share: () -> Unit,
     add: () -> Unit,
     downloadTitle: String,
@@ -869,6 +932,7 @@ private fun SongOptions(
             DetailRow(R.raw.nexvue_play_accent, "Reproducir", onClick = play)
             DetailRow(R.raw.nexvue_next, "Reproducir a continuación", onClick = next)
             DetailRow(R.raw.nexvue_queue, "Añadir a la cola", onClick = enqueue)
+            DetailRow(R.raw.nexvue_play_accent, "Radio de canción", onClick = radio)
             DetailRow(R.raw.nexvue_heart, if (isFavorite) "Quitar de favoritos" else "Guardar en favoritos",
                 onClick = saveFavorite)
             DetailRow(R.raw.nexvue_plus, "Añadir a una lista", onClick = add)
@@ -926,6 +990,7 @@ private fun NowPlaying(
     add: () -> Unit,
     downloaded: Boolean,
     download: () -> Unit,
+    radio: () -> Unit,
     timer: SleepTimer,
     modifier: Modifier,
 ) {
@@ -947,7 +1012,8 @@ private fun NowPlaying(
     }
     if (showControls) {
         ModalBottomSheet(onDismissRequest = { showControls = false }, containerColor = Panel) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 16.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp).padding(bottom = 16.dp)) {
                 Subheading("Más controles")
                 val repeatLabel = when (state.repeatMode) {
                     Player.REPEAT_MODE_ALL -> "Toda la cola"
@@ -970,6 +1036,9 @@ private fun NowPlaying(
                     Text("Repetir · $repeatLabel", Modifier.padding(start = 8.dp),
                         color = if (state.repeatMode == Player.REPEAT_MODE_OFF) Paper else Lime)
                 }
+                if (!state.offlineOnly) TextButton(onClick = { showControls = false; radio() }) {
+                    Text("Radio de canción", color = Paper)
+                }
                 TextButton(onClick = { showControls = false; showLyrics = true }) {
                     Text("Letra", color = Paper)
                 }
@@ -978,6 +1047,7 @@ private fun NowPlaying(
                     Text(if (deadline != null) "Temporizador activo" else "Temporizador",
                         Modifier.padding(start = 8.dp), color = if (deadline == null) Paper else Lime)
                 }
+                PlaybackDetailsCard(state.details, state.offlineOnly, state.speed, player::setPlaybackSpeed)
             }
         }
     }
@@ -1023,7 +1093,13 @@ private fun NowPlaying(
             }
         }
     }
-    LazyColumn(modifier.padding(horizontal = 26.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val playerGlow = if (state.video) Color(0xFF332827) else Color(0xFF293932)
+    LazyColumn(
+        modifier.background(Brush.verticalGradient(
+            0f to playerGlow, 0.61f to Ink, 1f to Ink,
+        )).padding(horizontal = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         item {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = back) { FigmaIcon(R.raw.nexvue_down, "Minimizar reproductor") }
