@@ -1,10 +1,12 @@
 package com.silva.nexvue
 
 import android.os.SystemClock
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -14,6 +16,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,7 +25,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,7 +79,7 @@ private sealed interface LyricsState {
 internal fun LyricsSheet(track: Track, duration: Long, position: Long, seek: (Long) -> Unit, close: () -> Unit) {
     var attempt by remember(track.url) { mutableStateOf(0) }
     var state by remember(track.url) { mutableStateOf<LyricsState>(LyricsState.Pending) }
-    LaunchedEffect(track.url, attempt) {
+    LaunchedEffect(track.url, attempt, duration > 0) {
         state = LyricsState.Pending
         state = try {
             LyricsRepository.lookup(track, duration)?.let(LyricsState::Ready) ?: LyricsState.Missing
@@ -86,8 +91,14 @@ internal fun LyricsSheet(track: Track, duration: Long, position: Long, seek: (Lo
     }
     ModalBottomSheet(onDismissRequest = close, containerColor = Panel) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 20.dp)) {
-            Subheading("Letra")
-            Text(track.title, color = Muted, modifier = Modifier.padding(bottom = 12.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Subheading("Letra")
+                    Text(track.title, color = Paper, fontWeight = FontWeight.SemiBold)
+                    if (track.artist.isNotBlank()) Text(track.artist, color = Muted)
+                }
+                IconButton(onClick = close) { FigmaIcon(R.raw.nexvue_close, "Cerrar letra") }
+            }
             when (val result = state) {
                 LyricsState.Pending -> CircularProgressIndicator(Modifier.padding(14.dp))
                 LyricsState.Missing -> Text("No encontramos una letra para esta versión.", color = Muted,
@@ -104,14 +115,16 @@ internal fun LyricsSheet(track: Track, duration: Long, position: Long, seek: (Lo
                         if (active >= 0) list.animateScrollToItem(maxOf(0, active - 1))
                     }
                     LazyColumn(
-                        Modifier.heightIn(max = 365.dp), state = list,
+                        Modifier.heightIn(max = 420.dp).padding(top = 12.dp), state = list,
                         contentPadding = PaddingValues(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         if (timed.isEmpty()) item { Text(result.value.plain.orEmpty(), fontSize = 17.sp, lineHeight = 27.sp) }
                         else itemsIndexed(timed) { index, line ->
-                            Text(line.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
+                            Text(line.text, fontSize = 21.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold,
                                 color = if (index == active) Lime else Muted,
-                                modifier = Modifier.fillMaxWidth().clickable { seek(line.timeMillis) }.padding(vertical = 10.dp))
+                                modifier = Modifier.fillMaxWidth()
+                                    .background(if (index == active) Active else Panel, RoundedCornerShape(11.dp))
+                                    .clickable { seek(line.timeMillis) }.padding(horizontal = 10.dp, vertical = 10.dp))
                         }
                     }
                     Text("Letras de LRCLIB",

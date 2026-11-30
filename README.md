@@ -32,3 +32,5 @@ Para una instalación de prueba paralela que conserve la instalación anterior, 
 - **Fijar en biblioteca**, en el menú de una lista propia, la mantiene al principio de la colección.
 
 Para compilar la variante de prueba con almacenamiento propio, usa `./gradlew :app:assembleDebug -PnexvuePremiumReview=true`.
+
+En la versión 0.4.1, **Letra** está en la barra fija del reproductor junto a Cola y Temporizador. La letra se sincroniza y permite saltar a un verso cuando la fuente incluye marcas de tiempo.

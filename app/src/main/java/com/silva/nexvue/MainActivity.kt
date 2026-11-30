@@ -12,10 +12,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -47,6 +50,7 @@ import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material3.AlertDialog
@@ -512,9 +516,30 @@ private fun Home(
         }
         item {
             Column {
-                Text("Descubre música", fontSize = 32.sp, lineHeight = 36.sp,
-                    letterSpacing = (-1).sp, fontWeight = FontWeight.Bold)
-                Text("Elige un género o retoma lo que escuchabas.", color = Muted, fontSize = 13.sp)
+                Text("Descubre música", fontSize = 37.sp, lineHeight = 42.sp,
+                    letterSpacing = (-1.5).sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        item {
+            Box(
+                Modifier.fillMaxWidth().height(238.dp).clip(RoundedCornerShape(20.dp))
+                    .background(Panel).clickable(onClick = exploreSession),
+            ) {
+                Image(painterResource(R.drawable.nexvue_session), null, Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop)
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                    .24f to Color.Transparent, 1f to Color(0xF410131B),
+                )))
+                Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = 19.dp, end = 78.dp)) {
+                    Text("SELECCIÓN NEXVUE", color = Lime, fontSize = 11.sp,
+                        letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+                    Text("Sesión nocturna", modifier = Modifier.padding(top = 5.dp),
+                        fontSize = 29.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
+                    Text("Indie, electrónica y soul", Modifier.padding(top = 5.dp), fontSize = 13.sp, color = Paper)
+                }
+                Box(Modifier.align(Alignment.BottomEnd).padding(18.dp)) {
+                    RoundControl(R.raw.nexvue_play_accent, "Explorar Sesión nocturna", exploreSession, 52.dp, Lime)
+                }
             }
         }
         item {
@@ -528,37 +553,23 @@ private fun Home(
             if (mix.isEmpty()) Text("Tu sesión se crea cuando empieces a escuchar o guardar música.",
                 color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
         }
-        item {
-            Box(
-                Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(22.dp))
-                    .background(Panel).clickable(onClick = exploreSession),
-            ) {
-                Image(painterResource(R.drawable.nexvue_session), null, Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop)
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
-                    listOf(Ink.copy(alpha = .88f), Ink.copy(alpha = .44f), Color.Transparent)
-                )))
-                Column(Modifier.padding(start = 17.dp, top = 21.dp)) {
-                    Text("SELECCIÓN NEXVUE", color = Lime, fontSize = 11.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
-                    Text("Sesión\nnocturna", modifier = Modifier.padding(top = 7.dp),
-                        fontSize = 34.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
-                    Text("Indie, electrónica y soul", Modifier.padding(top = 8.dp), fontSize = 12.sp)
-                }
-                Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-                    RoundControl(R.raw.nexvue_play_accent, "Explorar Sesión nocturna", exploreSession, 49.dp, Lime)
+        if (saved.recent.isNotEmpty()) {
+            item { Subheading("Vuelve a escuchar") }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(saved.recent.take(10), key = Track::url) { track ->
+                        CollectionCard(track.title, track.artist, track.artwork, Modifier.width(136.dp),
+                            options = { options(track) }) {
+                            play(saved.recent, saved.recent.indexOf(track))
+                        }
+                    }
                 }
             }
         }
         item { Subheading("Explorar géneros") }
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(genres) { genre -> NexvueChip(genre, genre == "Indie") { discover(genre) } }
-            }
-        }
-        if (saved.recent.isNotEmpty()) {
-            item { Subheading("Escuchado recientemente") }
-            items(saved.recent.take(8)) { track ->
-                TrackRow(track, { play(saved.recent, saved.recent.indexOf(track)) }, { options(track) })
+                items(genres) { genre -> NexvueChip(genre) { discover(genre) } }
             }
         }
         val artists = saved.recent.map(Track::artist).filter { it.isNotBlank() }.distinct().take(5)
@@ -750,12 +761,25 @@ private fun Search(
 }
 
 @Composable
-private fun CollectionCard(title: String, subtitle: String, image: String?, modifier: Modifier, open: () -> Unit) {
+private fun CollectionCard(
+    title: String,
+    subtitle: String,
+    image: String?,
+    modifier: Modifier,
+    options: (() -> Unit)? = null,
+    open: () -> Unit,
+) {
     Box(modifier.aspectRatio(1f).clip(RoundedCornerShape(18.dp)).clickable(onClick = open)) {
         Artwork(image, Modifier.fillMaxSize(), radius = 18)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             0.35f to Color.Transparent, 1f to Ink.copy(alpha = .96f)
         )))
+        if (options != null) {
+            IconButton(onClick = options, modifier = Modifier.align(Alignment.TopEnd).padding(3.dp)) {
+                Box(Modifier.size(32.dp).background(Ink.copy(alpha = .82f), CircleShape),
+                    contentAlignment = Alignment.Center) { FigmaIcon(R.raw.nexvue_more, "Opciones de la canción", 17.dp) }
+            }
+        }
         Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
             Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1015,37 +1039,8 @@ private fun NowPlaying(
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp).padding(bottom = 16.dp)) {
                 Subheading("Más controles")
-                val repeatLabel = when (state.repeatMode) {
-                    Player.REPEAT_MODE_ALL -> "Toda la cola"
-                    Player.REPEAT_MODE_ONE -> "Esta canción"
-                    else -> "Desactivado"
-                }
-                TextButton(onClick = { player.shuffleModeEnabled = !state.shuffle }) {
-                    Icon(Icons.Outlined.Shuffle, null)
-                    Text(if (state.shuffle) "Aleatorio · Activado" else "Aleatorio · Desactivado",
-                        Modifier.padding(start = 8.dp), color = if (state.shuffle) Lime else Paper)
-                }
-                TextButton(onClick = {
-                    player.repeatMode = when (state.repeatMode) {
-                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                        else -> Player.REPEAT_MODE_OFF
-                    }
-                }) {
-                    Icon(if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat, null)
-                    Text("Repetir · $repeatLabel", Modifier.padding(start = 8.dp),
-                        color = if (state.repeatMode == Player.REPEAT_MODE_OFF) Paper else Lime)
-                }
                 if (!state.offlineOnly) TextButton(onClick = { showControls = false; radio() }) {
                     Text("Radio de canción", color = Paper)
-                }
-                TextButton(onClick = { showControls = false; showLyrics = true }) {
-                    Text("Letra", color = Paper)
-                }
-                TextButton(onClick = { showControls = false; showTimer = true }) {
-                    Icon(Icons.Outlined.NightsStay, null)
-                    Text(if (deadline != null) "Temporizador activo" else "Temporizador",
-                        Modifier.padding(start = 8.dp), color = if (deadline == null) Paper else Lime)
                 }
                 PlaybackDetailsCard(state.details, state.offlineOnly, state.speed, player::setPlaybackSpeed)
             }
@@ -1094,119 +1089,159 @@ private fun NowPlaying(
         }
     }
     val playerGlow = if (state.video) Color(0xFF332827) else Color(0xFF293932)
-    LazyColumn(
-        modifier.background(Brush.verticalGradient(
-            0f to playerGlow, 0.61f to Ink, 1f to Ink,
-        )).padding(horizontal = 26.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = back) { FigmaIcon(R.raw.nexvue_down, "Minimizar reproductor") }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text("En reproducción", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+    Column(modifier.background(Brush.verticalGradient(
+        0f to playerGlow, .64f to Ink, 1f to Ink,
+    ))) {
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(bottom = 12.dp),
+        ) {
+            item {
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = back) { FigmaIcon(R.raw.nexvue_down, "Minimizar reproductor") }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        Text("En reproducción", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }
+                    IconButton(onClick = { showControls = true }) { FigmaIcon(R.raw.nexvue_more, "Más controles") }
                 }
-                IconButton(onClick = { showQueue = true }) { FigmaIcon(R.raw.nexvue_queue, "Ver cola") }
             }
-        }
-        item {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (state.offlineOnly) {
-                    Text("Solo audio · Sin conexión", color = Lime, fontSize = 13.sp,
-                        modifier = Modifier.clip(CircleShape).background(Active).padding(horizontal = 16.dp, vertical = 8.dp))
-                } else {
-                    Row(Modifier.clip(CircleShape).background(Panel).padding(4.dp)) {
-                        listOf(false to "Solo audio", true to "Video").forEach { (video, title) ->
-                            val selected = state.video == video
-                            Box(
-                                Modifier.size(width = 88.dp, height = 31.dp).clip(CircleShape)
-                                    .background(if (selected) Active else Panel)
-                                    .clickable { player.switchMode(video) },
-                                contentAlignment = Alignment.Center,
-                            ) { Text(title, color = if (selected) Lime else Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+            item {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    if (state.offlineOnly) {
+                        Text("Solo audio · Sin conexión", color = Lime, fontSize = 13.sp,
+                            modifier = Modifier.clip(CircleShape).background(Active).padding(horizontal = 16.dp, vertical = 8.dp))
+                    } else {
+                        Row(Modifier.clip(CircleShape).background(Panel).padding(4.dp)) {
+                            listOf(false to "Solo audio", true to "Video").forEach { (video, title) ->
+                                val selected = state.video == video
+                                Box(
+                                    Modifier.size(width = 88.dp, height = 31.dp).clip(CircleShape)
+                                        .background(if (selected) Active else Panel)
+                                        .clickable { player.switchMode(video) },
+                                    contentAlignment = Alignment.Center,
+                                ) { Text(title, color = if (selected) Lime else Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                            }
                         }
                     }
                 }
             }
-        }
-        item {
-            if (state.video && !state.failed) {
-                AndroidView(
-                    factory = { context -> PlayerView(context).apply { useController = false } },
-                    update = { it.player = player },
-                    onReset = null,
-                    onRelease = { it.player = null },
-                    modifier = Modifier.fillMaxWidth().height(224.dp).clip(RoundedCornerShape(20.dp)),
-                )
-            } else {
-                Artwork(track.artwork, Modifier.fillMaxWidth().aspectRatio(1f), radius = 22)
-            }
-        }
-        item {
-            Row(Modifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(track.title, fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = (-0.8).sp,
-                        fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(track.artist, color = Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                val marked = saved.favorites.any { it.url == track.url }
-                if (marked) {
-                    IconButton(onClick = favorite, modifier = Modifier.background(Raised, CircleShape)) {
-                        Icon(Icons.Default.Favorite, "Quitar de favoritos", tint = Lime)
-                    }
+            item {
+                if (state.video && !state.failed) {
+                    AndroidView(
+                        factory = { context -> PlayerView(context).apply { useController = false } },
+                        update = { it.player = player },
+                        onReset = null,
+                        onRelease = { it.player = null },
+                        modifier = Modifier.fillMaxWidth().height(224.dp).clip(RoundedCornerShape(20.dp)),
+                    )
                 } else {
-                    RoundControl(R.raw.nexvue_heart, "Guardar en favoritos", favorite)
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(max = 282.dp).aspectRatio(1f)
+                            .clip(RoundedCornerShape(24.dp)).border(1.dp, Border, RoundedCornerShape(24.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Artwork(track.artwork, Modifier.fillMaxSize(), radius = 24)
+                    }
                 }
             }
-            val fraction = if (duration == 0L) 0f else (position.toFloat() / duration).coerceIn(0f, 1f)
-            Slider(
-                value = scrub ?: fraction,
-                onValueChange = { scrub = it },
-                onValueChangeFinished = {
-                    scrub?.let { player.seekTo((duration * it).toLong()) }
-                    scrub = null
-                },
-                colors = SliderDefaults.colors(activeTrackColor = Lime, thumbColor = Lime, inactiveTrackColor = Border),
-                enabled = duration > 0,
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(time(position), color = Muted, fontSize = 12.sp)
-                Text(time(duration), color = Muted, fontSize = 12.sp)
+            item {
+                Row(Modifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(track.title, fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = (-0.8).sp,
+                            fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(track.artist, color = Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    val marked = saved.favorites.any { it.url == track.url }
+                    if (marked) {
+                        IconButton(onClick = favorite, modifier = Modifier.background(Raised, CircleShape)) {
+                            Icon(Icons.Default.Favorite, "Quitar de favoritos", tint = Lime)
+                        }
+                    } else {
+                        RoundControl(R.raw.nexvue_heart, "Guardar en favoritos", favorite)
+                    }
+                }
+                val fraction = if (duration == 0L) 0f else (position.toFloat() / duration).coerceIn(0f, 1f)
+                Slider(
+                    value = scrub ?: fraction,
+                    onValueChange = { scrub = it },
+                    onValueChangeFinished = {
+                        scrub?.let { player.seekTo((duration * it).toLong()) }
+                        scrub = null
+                    },
+                    colors = SliderDefaults.colors(activeTrackColor = Lime, thumbColor = Lime, inactiveTrackColor = Border),
+                    enabled = duration > 0,
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(time(position), color = Muted, fontSize = 12.sp)
+                    Text(time(duration), color = Muted, fontSize = 12.sp)
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { player.shuffleModeEnabled = !state.shuffle }) {
+                        Icon(Icons.Outlined.Shuffle, if (state.shuffle) "Desactivar aleatorio" else "Activar aleatorio",
+                            tint = if (state.shuffle) Lime else Muted)
+                    }
+                    IconButton(onClick = player::seekToPrevious) { FigmaIcon(R.raw.nexvue_prev, "Anterior", 25.dp) }
+                    RoundControl(if (state.playing) R.raw.nexvue_pause_accent else R.raw.nexvue_play_accent,
+                        if (state.playing) "Pausar" else "Reproducir", player::togglePlay, 72.dp, Lime)
+                    IconButton(onClick = player::seekToNext) { FigmaIcon(R.raw.nexvue_next, "Siguiente", 25.dp) }
+                    IconButton(onClick = {
+                        player.repeatMode = when (state.repeatMode) {
+                            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                            else -> Player.REPEAT_MODE_OFF
+                        }
+                    }) {
+                        Icon(if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
+                            when (state.repeatMode) {
+                                Player.REPEAT_MODE_ALL -> "Repetir cola"
+                                Player.REPEAT_MODE_ONE -> "Repetir canción"
+                                else -> "Repetición desactivada"
+                            }, tint = if (state.repeatMode == Player.REPEAT_MODE_OFF) Muted else Lime)
+                    }
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = add) {
+                        FigmaIcon(R.raw.nexvue_plus, null, 18.dp)
+                        Text("Guardar en una lista", Modifier.padding(start = 7.dp), color = Paper)
+                    }
+                    TextButton(onClick = download) {
+                        Icon(if (downloaded) Icons.Outlined.DownloadDone else Icons.Outlined.Download, null)
+                        Text(if (downloaded) "Ver descarga" else "Descargar", Modifier.padding(start = 6.dp))
+                    }
+                }
+                if (state.loading) CircularProgressIndicator(Modifier.size(22.dp))
+                if (state.failed) {
+                    Text(if (state.video) "No se pudo reproducir el video. Prueba Solo audio."
+                        else "No se pudo reproducir esta canción.", color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { player.prepare(); player.play() }) { Text("Reintentar") }
+                }
             }
         }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(21.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = player::seekToPrevious) { FigmaIcon(R.raw.nexvue_prev, "Anterior", 25.dp) }
-                RoundControl(if (state.playing) R.raw.nexvue_pause_accent else R.raw.nexvue_play_accent,
-                    if (state.playing) "Pausar" else "Reproducir", player::togglePlay, 66.dp, Lime)
-                IconButton(onClick = player::seekToNext) { FigmaIcon(R.raw.nexvue_next, "Siguiente", 25.dp) }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 5.dp, bottom = 10.dp)
+                .clip(RoundedCornerShape(17.dp)).background(Raised).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            TextButton(onClick = { showLyrics = true }) {
+                Icon(Icons.Outlined.Lyrics, null, tint = Lime, modifier = Modifier.size(18.dp))
+                Text("Letra", color = Lime, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
             }
-        }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = add) {
-                    FigmaIcon(R.raw.nexvue_plus, null, 18.dp)
-                    Text("Guardar en una lista", Modifier.padding(start = 7.dp), color = Paper)
-                }
-                TextButton(onClick = { showQueue = true }) {
-                    FigmaIcon(R.raw.nexvue_queue, null, 18.dp)
-                    Text("Cola", Modifier.padding(start = 7.dp), color = Paper)
-                }
+            TextButton(onClick = { showQueue = true }) {
+                FigmaIcon(R.raw.nexvue_queue, null, 18.dp)
+                Text("Cola", color = Paper, modifier = Modifier.padding(start = 6.dp))
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = download) {
-                    Icon(if (downloaded) Icons.Outlined.DownloadDone else Icons.Outlined.Download, null)
-                    Text(if (downloaded) "Ver descarga" else "Descargar audio", Modifier.padding(start = 8.dp))
-                }
-                TextButton(onClick = { showControls = true }) { Text("Más controles", color = Paper) }
-            }
-            if (state.loading) CircularProgressIndicator(Modifier.size(22.dp))
-            if (state.failed) {
-                Text(if (state.video) "No se pudo reproducir el video. Prueba Solo audio."
-                    else "No se pudo reproducir esta canción.", color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { player.prepare(); player.play() }) { Text("Reintentar") }
+            TextButton(onClick = { showTimer = true }) {
+                Icon(Icons.Outlined.NightsStay, null, modifier = Modifier.size(18.dp), tint = if (deadline != null) Lime else Paper)
+                Text("Temporizador", color = Paper, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 6.dp))
             }
         }
     }
