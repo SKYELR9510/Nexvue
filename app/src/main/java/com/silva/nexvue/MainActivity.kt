@@ -10,7 +10,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.OptIn
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -53,6 +52,8 @@ import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -79,9 +80,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -222,7 +220,6 @@ private fun Nexvue(
     var section by rememberSaveable { mutableStateOf(Section.HOME) }
     var nowPlaying by rememberSaveable { mutableStateOf(false) }
     var listEditor by rememberSaveable { mutableStateOf(false) }
-    var initialLibraryFilter by rememberSaveable { mutableStateOf("Todo") }
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
     val context = LocalContext.current
     var optionsTrack by remember { mutableStateOf<Track?>(null) }
@@ -346,7 +343,7 @@ private fun Nexvue(
         bottomBar = {
             if (!playerVisible) NexvueDock(section, playback, player,
                 openPlayer = { nowPlaying = true },
-                select = { section = it; userListName = null; initialLibraryFilter = "Todo" },
+                select = { section = it; userListName = null },
             )
         },
     ) { padding ->
@@ -368,15 +365,14 @@ private fun Nexvue(
                     color = MaterialTheme.colorScheme.error)
                 when (section) {
                     Section.HOME -> Home(saved, { discover(it) }, { discover("indie electrónica soul", MusicFilter.PLAYLISTS) },
-                        { section = Section.SEARCH }, play, ::openDownloads,
-                        openLibrary = { filter -> initialLibraryFilter = filter; section = Section.LIBRARY })
+                        { section = Section.SEARCH }, play, { optionsTrack = it })
                     Section.SEARCH -> Search(model, saved, play, { optionsTrack = it }, ::openDownloads,
                         library::recordSearch, library::clearSearches)
                     Section.DOWNLOADS -> DownloadsScreen(offline, { section = Section.LIBRARY },
                         { section = Section.SEARCH }, { tracks, index -> start(tracks, index, offlineOnly = true) },
                         downloads::cancel, downloads::remove)
                     Section.LIBRARY -> if (userList == null) {
-                        Library(saved, offline.ready.size, initialLibraryFilter, ::openDownloads,
+                        Library(saved, offline.ready.size, ::openDownloads,
                             { userListName = it }, { listEditor = true }, play,
                             { tracks -> start(tracks, tracks.indices.random(), shuffle = true) }, { optionsTrack = it })
                     } else {
@@ -433,12 +429,12 @@ private fun NexvueDock(
         }
         Box(Modifier.padding(horizontal = 22.dp).fillMaxWidth().height(1.dp).background(Border))
         Row(Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 4.dp)) {
-            Section.entries.forEach { tab ->
+            Section.entries.filter { it != Section.DOWNLOADS }.forEach { tab ->
+                val selected = tab == section || (tab == Section.LIBRARY && section == Section.DOWNLOADS)
                 val asset = when (tab) {
                     Section.HOME -> R.raw.nexvue_home
                     Section.SEARCH -> R.raw.nexvue_search
-                    Section.LIBRARY -> R.raw.nexvue_library
-                    Section.DOWNLOADS -> null
+                    Section.LIBRARY, Section.DOWNLOADS -> R.raw.nexvue_library
                 }
                 Column(
                     Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { select(tab) }
@@ -448,13 +444,10 @@ private fun NexvueDock(
                 ) {
                     Box(
                         Modifier.size(width = 56.dp, height = 31.dp).clip(CircleShape)
-                            .background(if (tab == section) Active else Ink),
+                            .background(if (selected) Active else Ink),
                         contentAlignment = Alignment.Center,
-                    ) {
-                        if (asset == null) Icon(Icons.Outlined.Download, null, Modifier.size(21.dp), tint = if (tab == section) Ice else Paper)
-                        else FigmaIcon(asset, null)
-                    }
-                    Text(tab.title, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = if (tab == section) Ice else Paper)
+                    ) { FigmaIcon(asset, null) }
+                    Text(tab.title, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -470,8 +463,7 @@ private fun Home(
     exploreSession: () -> Unit,
     search: () -> Unit,
     play: (List<Track>, Int) -> Unit,
-    openDownloads: () -> Unit,
-    openLibrary: (String) -> Unit,
+    options: (Track) -> Unit,
 ) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -510,17 +502,6 @@ private fun Home(
                 }
             }
         }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Favoritos", "Historial", "Descargas").forEach { title ->
-                    Box(Modifier.weight(1f).height(49.dp).clip(RoundedCornerShape(10.dp)).background(Active)
-                        .clickable { if (title == "Descargas") openDownloads() else openLibrary(title) },
-                        contentAlignment = Alignment.Center) {
-                        Text(title, color = Ice, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
         item { Subheading("Explorar géneros") }
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -528,34 +509,9 @@ private fun Home(
             }
         }
         if (saved.recent.isNotEmpty()) {
-            item { Subheading("Volver a escuchar") }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(saved.recent.take(8), key = Track::url) { track ->
-                        CollectionCard(track.title, track.artist, track.artwork, Modifier.size(140.dp)) {
-                            play(saved.recent, saved.recent.indexOf(track))
-                        }
-                    }
-                }
-            }
-        }
-        item { Subheading("Explorar selecciones") }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf(
-                    Triple("Ritmos de Perú", "cumbia peruana", Color(0xFF322941)),
-                    Triple("Calma acústica", "guitarra acústica chill", Color(0xFF162F40)),
-                ).forEach { (title, query, tone) ->
-                    Column(
-                        Modifier.weight(1f).height(87.dp).clip(RoundedCornerShape(14.dp))
-                            .background(Brush.horizontalGradient(listOf(tone, Panel)))
-                            .clickable { discover(query) }.padding(12.dp),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        FigmaIcon(R.raw.nexvue_wave, null, 19.dp)
-                        Text(title, fontWeight = FontWeight.Bold, color = Paper, maxLines = 2)
-                    }
-                }
+            item { Subheading("Escuchado recientemente") }
+            items(saved.recent.take(8)) { track ->
+                TrackRow(track, { play(saved.recent, saved.recent.indexOf(track)) }, { options(track) })
             }
         }
         val artists = saved.recent.map(Track::artist).filter { it.isNotBlank() }.distinct().take(5)
@@ -750,7 +706,6 @@ private fun CollectionCard(title: String, subtitle: String, image: String?, modi
 private fun Library(
     saved: LibraryState,
     savedCount: Int,
-    initialFilter: String,
     downloads: () -> Unit,
     open: (String) -> Unit,
     create: () -> Unit,
@@ -758,7 +713,9 @@ private fun Library(
     shuffle: (List<Track>) -> Unit,
     options: (Track) -> Unit,
 ) {
-    var filter by rememberSaveable(initialFilter) { mutableStateOf(initialFilter) }
+    var filter by rememberSaveable { mutableStateOf("Todo") }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
+    var showActions by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var alphabetical by rememberSaveable { mutableStateOf(false) }
     val term = query.trim()
@@ -770,49 +727,79 @@ private fun Library(
         .let { if (alphabetical) it.sortedBy { list -> list.name.lowercase() } else it }
     val favorites = filtered(saved.favorites)
     val recent = filtered(saved.recent)
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                SectionTitle("Tu biblioteca")
-                IconButton(onClick = create) { FigmaIcon(R.raw.nexvue_plus, "Crear lista") }
-            }
-            OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                placeholder = { Text("Buscar en tu biblioteca") },
-                leadingIcon = { FigmaIcon(R.raw.nexvue_search, null) },
-                trailingIcon = {
-                    IconButton(onClick = { alphabetical = !alphabetical }) {
-                        Icon(Icons.AutoMirrored.Outlined.Sort,
-                            if (alphabetical) "Volver al orden original" else "Ordenar alfabéticamente",
-                            tint = if (alphabetical) Ice else Paper)
+                Box(Modifier.weight(1f)) { SectionTitle("Tu biblioteca") }
+                Box {
+                    IconButton(onClick = { showActions = true }) {
+                        FigmaIcon(R.raw.nexvue_more, "Opciones de biblioteca")
                     }
-                })
-        }
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                items(listOf("Todo", "Listas", "Favoritos", "Historial")) { name ->
-                    NexvueChip(name, filter == name) { filter = name }
+                    DropdownMenu(expanded = showActions, onDismissRequest = { showActions = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Crear lista") },
+                            onClick = { showActions = false; create() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (showFilters) "Ocultar búsqueda y filtros" else "Buscar y filtrar") },
+                            onClick = {
+                                showActions = false
+                                showFilters = !showFilters
+                                if (!showFilters) {
+                                    query = ""
+                                    filter = "Todo"
+                                    alphabetical = false
+                                }
+                            },
+                        )
+                        if (favorites.isNotEmpty()) DropdownMenuItem(
+                            text = { Text("Reproducir favoritos en aleatorio") },
+                            onClick = { showActions = false; shuffle(favorites) },
+                        )
+                    }
+                }
+                IconButton(onClick = downloads) {
+                    Icon(Icons.Outlined.Download, "Descargas. ${songsLabel(savedCount)} sin conexión")
                 }
             }
         }
-        if (filter == "Todo" && term.isEmpty()) item {
-            DetailRow(R.raw.nexvue_library, "Descargas", "${songsLabel(savedCount)} sin conexión", downloads)
+        if (showFilters) {
+            item {
+                OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    placeholder = { Text("Buscar en tu biblioteca") },
+                    leadingIcon = { FigmaIcon(R.raw.nexvue_search, null) },
+                    trailingIcon = {
+                        IconButton(onClick = { alphabetical = !alphabetical }) {
+                            Icon(Icons.AutoMirrored.Outlined.Sort,
+                                if (alphabetical) "Volver al orden original" else "Ordenar alfabéticamente",
+                                tint = if (alphabetical) Lime else Paper)
+                        }
+                    })
+            }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    items(listOf("Todo", "Listas", "Favoritos", "Historial")) { name ->
+                        NexvueChip(name, filter == name) { filter = name }
+                    }
+                }
+            }
         }
         if (filter == "Todo" || filter == "Listas") {
             item { Subheading("Listas") }
-            items(selectedLists, key = { "playlist:" + it.name }) {
-                DetailRow(R.raw.nexvue_library, it.name, songsLabel(it.tracks.size)) { open(it.name) }
-            }
-            if (selectedLists.isEmpty()) item { Text(if (term.isEmpty()) "Crea una lista con el botón +." else "Sin listas coincidentes.", color = Muted) }
-        }
-        if (filter == "Todo" || filter == "Favoritos") {
-            item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween) {
-                    Subheading("Favoritos")
-                    if (favorites.isNotEmpty()) TextButton(onClick = { shuffle(favorites) }) { Text("Aleatorio") }
+            items(selectedLists.chunked(2)) { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { list ->
+                        CollectionCard(list.name, "Lista propia · ${songsLabel(list.tracks.size)}",
+                            list.tracks.firstOrNull()?.artwork, Modifier.weight(1f)) { open(list.name) }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
+            if (selectedLists.isEmpty()) item { Text(if (term.isEmpty()) "Crea una lista desde las opciones de biblioteca." else "Sin listas coincidentes.", color = Muted) }
+        }
+        if (filter == "Todo" || filter == "Favoritos") {
+            item { Subheading("Favoritos") }
             items(favorites, key = { "favorite:" + it.url }) { track ->
                 TrackRow(track, { play(favorites, favorites.indexOf(track)) }, { options(track) })
             }
@@ -943,6 +930,7 @@ private fun NowPlaying(
     modifier: Modifier,
 ) {
     val track = state.track ?: return
+    var showControls by rememberSaveable { mutableStateOf(false) }
     var showLyrics by rememberSaveable { mutableStateOf(false) }
     var showTimer by rememberSaveable { mutableStateOf(false) }
     val deadline by timer.deadline.collectAsStateWithLifecycle()
@@ -955,6 +943,42 @@ private fun NowPlaying(
             position = player.currentPosition.coerceAtLeast(0L)
             duration = player.duration.coerceAtLeast(0L)
             delay(400)
+        }
+    }
+    if (showControls) {
+        ModalBottomSheet(onDismissRequest = { showControls = false }, containerColor = Panel) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 16.dp)) {
+                Subheading("Más controles")
+                val repeatLabel = when (state.repeatMode) {
+                    Player.REPEAT_MODE_ALL -> "Toda la cola"
+                    Player.REPEAT_MODE_ONE -> "Esta canción"
+                    else -> "Desactivado"
+                }
+                TextButton(onClick = { player.shuffleModeEnabled = !state.shuffle }) {
+                    Icon(Icons.Outlined.Shuffle, null)
+                    Text(if (state.shuffle) "Aleatorio · Activado" else "Aleatorio · Desactivado",
+                        Modifier.padding(start = 8.dp), color = if (state.shuffle) Lime else Paper)
+                }
+                TextButton(onClick = {
+                    player.repeatMode = when (state.repeatMode) {
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                        else -> Player.REPEAT_MODE_OFF
+                    }
+                }) {
+                    Icon(if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat, null)
+                    Text("Repetir · $repeatLabel", Modifier.padding(start = 8.dp),
+                        color = if (state.repeatMode == Player.REPEAT_MODE_OFF) Paper else Lime)
+                }
+                TextButton(onClick = { showControls = false; showLyrics = true }) {
+                    Text("Letra", color = Paper)
+                }
+                TextButton(onClick = { showControls = false; showTimer = true }) {
+                    Icon(Icons.Outlined.NightsStay, null)
+                    Text(if (deadline != null) "Temporizador activo" else "Temporizador",
+                        Modifier.padding(start = 8.dp), color = if (deadline == null) Paper else Lime)
+                }
+            }
         }
     }
     if (showTimer) SleepSheet(timer) { showTimer = false }
@@ -1059,65 +1083,28 @@ private fun NowPlaying(
                 }
             }
             val fraction = if (duration == 0L) 0f else (position.toFloat() / duration).coerceIn(0f, 1f)
-            Box {
-                Canvas(Modifier.fillMaxWidth().height(48.dp)) {
-                    val bars = 55
-                    val spacing = size.width / bars
-                    repeat(bars) { index ->
-                        val ratio = (7 + (index * 7 % 13) + (index * 13 % 23)) / 43f
-                        val h = size.height * ratio
-                        drawRoundRect(
-                            color = if (index.toFloat() / bars < (scrub ?: fraction)) Ice else Border,
-                            topLeft = Offset(spacing * index + 1f, (size.height - h) / 2f),
-                            size = Size((spacing * .48f).coerceAtLeast(1f), h), cornerRadius = CornerRadius(2f),
-                        )
-                    }
-                }
-                Slider(
+            Slider(
                 value = scrub ?: fraction,
                 onValueChange = { scrub = it },
                 onValueChangeFinished = {
                     scrub?.let { player.seekTo((duration * it).toLong()) }
                     scrub = null
                 },
-                modifier = Modifier.fillMaxWidth(),
-                colors = SliderDefaults.colors(activeTrackColor = Color.Transparent, thumbColor = Ice,
-                    inactiveTrackColor = Color.Transparent, disabledActiveTrackColor = Color.Transparent,
-                    disabledInactiveTrackColor = Color.Transparent),
+                colors = SliderDefaults.colors(activeTrackColor = Lime, thumbColor = Lime, inactiveTrackColor = Border),
                 enabled = duration > 0,
-                )
-            }
+            )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(time(position), color = Muted, fontSize = 12.sp)
                 Text(time(duration), color = Muted, fontSize = 12.sp)
             }
         }
         item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(21.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { player.shuffleModeEnabled = !state.shuffle }) {
-                    Icon(Icons.Outlined.Shuffle, if (state.shuffle) "Desactivar aleatorio" else "Activar aleatorio",
-                        tint = if (state.shuffle) Ice else Muted)
-                }
                 IconButton(onClick = player::seekToPrevious) { FigmaIcon(R.raw.nexvue_prev, "Anterior", 25.dp) }
                 RoundControl(if (state.playing) R.raw.nexvue_pause_accent else R.raw.nexvue_play_accent,
                     if (state.playing) "Pausar" else "Reproducir", player::togglePlay, 66.dp, Lime)
                 IconButton(onClick = player::seekToNext) { FigmaIcon(R.raw.nexvue_next, "Siguiente", 25.dp) }
-                val repeatLabel = when (state.repeatMode) {
-                    Player.REPEAT_MODE_ALL -> "Repetir toda la cola"
-                    Player.REPEAT_MODE_ONE -> "Repetir esta canción"
-                    else -> "Repetición desactivada"
-                }
-                IconButton(onClick = {
-                    player.repeatMode = when (state.repeatMode) {
-                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                        else -> Player.REPEAT_MODE_OFF
-                    }
-                }) {
-                    Icon(if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
-                        repeatLabel, tint = if (state.repeatMode == Player.REPEAT_MODE_OFF) Muted else Ice)
-                }
             }
         }
         item {
@@ -1133,16 +1120,11 @@ private fun NowPlaying(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { showLyrics = true }) { Text("Letra", color = Ice) }
-                TextButton(onClick = { showTimer = true }) {
-                    Icon(Icons.Outlined.NightsStay, null, modifier = Modifier.size(18.dp))
-                    Text(if (deadline != null) "Temporizador activo" else "Temporizador", Modifier.padding(start = 7.dp),
-                        color = if (deadline == null) Paper else Ice)
+                TextButton(onClick = download) {
+                    Icon(if (downloaded) Icons.Outlined.DownloadDone else Icons.Outlined.Download, null)
+                    Text(if (downloaded) "Ver descarga" else "Descargar audio", Modifier.padding(start = 8.dp))
                 }
-            }
-            TextButton(onClick = download) {
-                Icon(if (downloaded) Icons.Outlined.DownloadDone else Icons.Outlined.Download, null)
-                Text(if (downloaded) "Ver descarga" else "Descargar audio", Modifier.padding(start = 8.dp))
+                TextButton(onClick = { showControls = true }) { Text("Más controles", color = Paper) }
             }
             if (state.loading) CircularProgressIndicator(Modifier.size(22.dp))
             if (state.failed) {

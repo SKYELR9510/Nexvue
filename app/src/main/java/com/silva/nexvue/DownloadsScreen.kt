@@ -73,7 +73,7 @@ internal fun DownloadsScreen(
                 placeholder = { Text("Buscar en descargas") }, singleLine = true,
                 trailingIcon = { IconButton(onClick = { alphabetical = !alphabetical }) {
                     Icon(Icons.AutoMirrored.Outlined.Sort, if (alphabetical) "Orden original" else "Ordenar por título",
-                        tint = if (alphabetical) Ice else Paper)
+                        tint = if (alphabetical) Lime else Paper)
                 } })
         }
         if (tracks.isNotEmpty()) item {

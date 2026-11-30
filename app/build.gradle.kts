@@ -12,14 +12,17 @@ android {
         applicationId = "com.silva.nexvue"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.3.1"
         manifestPlaceholders["nexvueLabel"] = "Nexvue"
     }
 
     buildTypes {
         debug {
-            if (providers.gradleProperty("nexvueSideBySide").orNull == "true") {
+            if (providers.gradleProperty("nexvueFigmaReview").orNull == "true") {
+                applicationIdSuffix = ".figma"
+                manifestPlaceholders["nexvueLabel"] = "Nexvue Figma"
+            } else if (providers.gradleProperty("nexvueSideBySide").orNull == "true") {
                 applicationIdSuffix = ".preview"
                 manifestPlaceholders["nexvueLabel"] = "Nexvue Prueba"
             }

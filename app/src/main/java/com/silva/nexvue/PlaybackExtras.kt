@@ -110,7 +110,7 @@ internal fun LyricsSheet(track: Track, duration: Long, position: Long, seek: (Lo
                         if (timed.isEmpty()) item { Text(result.value.plain.orEmpty(), fontSize = 17.sp, lineHeight = 27.sp) }
                         else itemsIndexed(timed) { index, line ->
                             Text(line.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
-                                color = if (index == active) Ice else Muted,
+                                color = if (index == active) Lime else Muted,
                                 modifier = Modifier.fillMaxWidth().clickable { seek(line.timeMillis) }.padding(vertical = 10.dp))
                         }
                     }
