@@ -9,7 +9,7 @@
     <application
         android:name=".NexvueApplication"
         android:icon="@drawable/nexvue_icon"
-        android:label="Nexvue"
+        android:label="${nexvueLabel}"
         android:theme="@style/Theme.Nexvue">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>

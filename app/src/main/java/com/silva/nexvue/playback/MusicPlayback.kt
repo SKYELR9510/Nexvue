@@ -48,8 +48,27 @@ fun Player.playTracks(tracks: List<Track>, start: Int = 0, offlineOnly: Boolean 
     play()
 }
 
-fun Player.enqueue(track: Track) {
-    if (mediaItemCount == 0) playTracks(listOf(track)) else addMediaItem(track.mediaItem())
+fun Player.enqueue(track: Track, next: Boolean = false) {
+    if (mediaItemCount == 0) {
+        playTracks(listOf(track))
+        return
+    }
+    val item = track.mediaItem(offlineOnly = currentMediaItem?.isOffline() == true)
+    if (next) {
+        if (shuffleModeEnabled) shuffleModeEnabled = false
+        addMediaItem((currentMediaItemIndex + 1).coerceIn(0, mediaItemCount), item)
+    } else addMediaItem(item)
+}
+
+fun Player.upcomingIndices(): List<Int> = buildList {
+    val timeline = currentTimeline
+    if (timeline.isEmpty || currentMediaItemIndex !in 0 until timeline.windowCount) return@buildList
+    var index = currentMediaItemIndex
+    repeat(timeline.windowCount - 1) {
+        index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, shuffleModeEnabled)
+        if (index < 0) return@buildList
+        add(index)
+    }
 }
 
 fun Player.switchMode(video: Boolean) {

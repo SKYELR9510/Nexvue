@@ -1,6 +1,7 @@
 package com.silva.nexvue
 
 import android.app.Application
+import com.silva.nexvue.playback.SleepTimer
 import com.silva.nexvue.data.DownloaderImpl
 import com.silva.nexvue.data.MusicLibrary
 import com.silva.nexvue.data.OfflineDownloads
@@ -10,6 +11,7 @@ import org.schabi.newpipe.extractor.localization.Localization
 import java.util.Locale
 
 class NexvueApplication : Application() {
+    val sleepTimer = SleepTimer()
     lateinit var library: MusicLibrary
         private set
 

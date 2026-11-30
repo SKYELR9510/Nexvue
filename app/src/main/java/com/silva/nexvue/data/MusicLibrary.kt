@@ -12,6 +12,7 @@ data class LibraryState(
     val favorites: List<Track> = emptyList(),
     val recent: List<Track> = emptyList(),
     val playlists: List<LocalPlaylist> = emptyList(),
+    val searches: List<String> = emptyList(),
 )
 
 class MusicLibrary(context: Context) {
@@ -46,6 +47,38 @@ class MusicLibrary(context: Context) {
         }
     }
 
+    fun createPlaylist(name: String): Boolean = renamePlaylist(null, name)
+
+    fun renamePlaylist(original: String?, name: String): Boolean {
+        val title = name.trim()
+        if (title.isEmpty() || title.length > 80) return false
+        val playlists = current.value.playlists
+        if (original != null && playlists.none { it.name == original }) return false
+        if (playlists.any { it.name != original && it.name.equals(title, ignoreCase = true) }) return false
+        change { library ->
+            library.copy(playlists = if (original == null) {
+                library.playlists + LocalPlaylist(title, emptyList())
+            } else library.playlists.map { if (it.name == original) it.copy(name = title) else it })
+        }
+        return true
+    }
+
+    fun removeFromPlaylist(name: String, url: String) = change { library ->
+        library.copy(playlists = library.playlists.map { list ->
+            if (list.name == name) list.copy(tracks = list.tracks.filterNot { it.url == url }) else list
+        })
+    }
+
+    fun recordSearch(value: String) {
+        val query = value.trim()
+        if (query.isBlank()) return
+        change { it.copy(searches = (listOf(query) + it.searches.filterNot { old ->
+            old.equals(query, ignoreCase = true)
+        }).take(12)) }
+    }
+
+    fun clearSearches() = change { it.copy(searches = emptyList()) }
+
     fun deletePlaylist(name: String) = change { library ->
         library.copy(playlists = library.playlists.filterNot { it.name == name })
     }
@@ -61,6 +94,7 @@ class MusicLibrary(context: Context) {
             .put("favorites", encode(next.favorites))
             .put("recent", encode(next.recent))
             .put("playlists", playlists)
+            .put("searches", JSONArray(next.searches))
         preferences.edit().putString("state", json.toString()).apply()
     }
 
@@ -68,7 +102,9 @@ class MusicLibrary(context: Context) {
         val json = runCatching { JSONObject(preferences.getString("state", "{}") ?: "{}") }
             .getOrDefault(JSONObject())
         val playlists = json.optJSONArray("playlists")
+        val searches = json.optJSONArray("searches")
         return LibraryState(
+            searches = List(searches?.length() ?: 0) { searches?.optString(it).orEmpty() }.filter { it.isNotBlank() },
             favorites = decode(json.optJSONArray("favorites")),
             recent = decode(json.optJSONArray("recent")),
             playlists = List(playlists?.length() ?: 0) { index -> playlists?.optJSONObject(index) }

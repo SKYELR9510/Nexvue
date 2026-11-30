@@ -34,15 +34,16 @@ import coil.compose.AsyncImage
 import coil.decode.SvgDecoder
 import coil.request.ImageRequest
 
-internal val Ink = Color(0xFF10131B)
-internal val Panel = Color(0xFF1A202B)
-internal val Raised = Color(0xFF252D3A)
-internal val Border = Color(0xFF303947)
-internal val Lime = Color(0xFFCBF67A)
-internal val Muted = Color(0xFFA8B0BE)
-internal val Paper = Color(0xFFF5F6F2)
+internal val Ink = Color(0xFF090F19)
+internal val Panel = Color(0xFF121C2A)
+internal val Raised = Color(0xFF17283A)
+internal val Border = Color(0xFF2B4158)
+internal val Ice = Color(0xFF89D9FF)
+internal val Lime = Color(0xFFDEFA9E)
+internal val Muted = Color(0xFFAABBD0)
+internal val Paper = Color(0xFFEDF5FF)
 internal val OnAccent = Color(0xFF101612)
-internal val Active = Color(0xFF263626)
+internal val Active = Color(0xFF17324A)
 internal val NexvueColors = darkColorScheme(
     primary = Lime, onPrimary = OnAccent, background = Ink,
     surface = Panel, surfaceVariant = Raised, outline = Border,

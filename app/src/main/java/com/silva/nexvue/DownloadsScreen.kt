@@ -10,11 +10,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -39,7 +42,12 @@ internal fun DownloadsScreen(
     cancel: (String) -> Unit,
     remove: (String) -> Unit,
 ) {
-    val tracks = state.ready.map { it.track }
+    var query by rememberSaveable { mutableStateOf("") }
+    var alphabetical by rememberSaveable { mutableStateOf(false) }
+    val saved = state.ready.filter { it.track.title.contains(query.trim(), ignoreCase = true) ||
+        it.track.artist.contains(query.trim(), ignoreCase = true) }
+        .let { if (alphabetical) it.sortedBy { entry -> entry.track.title.lowercase() } else it }
+    val tracks = saved.map { it.track }
     var pendingRemoval by remember { mutableStateOf<Track?>(null) }
     pendingRemoval?.let { track ->
         AlertDialog(
@@ -58,7 +66,15 @@ internal fun DownloadsScreen(
                 RoundControl(R.raw.nexvue_down, "Volver a biblioteca", back)
                 SectionTitle("Descargas")
             }
-            Text("Sin conexión · ${tracks.size} canciones · ${fileSize(state.ready.sumOf { it.bytes })}", color = Muted)
+            Text("${songsLabel(state.ready.size)} sin conexión · ${fileSize(state.ready.sumOf { it.bytes })}", color = Muted)
+        }
+        if (state.ready.isNotEmpty()) item {
+            OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Buscar en descargas") }, singleLine = true,
+                trailingIcon = { IconButton(onClick = { alphabetical = !alphabetical }) {
+                    Icon(Icons.AutoMirrored.Outlined.Sort, if (alphabetical) "Orden original" else "Ordenar por título",
+                        tint = if (alphabetical) Ice else Paper)
+                } })
         }
         if (tracks.isNotEmpty()) item {
             Button(onClick = { play(tracks, 0) }) { Text("Reproducir todo") }
@@ -78,7 +94,7 @@ internal fun DownloadsScreen(
                 else LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
             }
         }
-        if (tracks.isEmpty() && state.active.isEmpty()) item {
+        if (state.ready.isEmpty() && state.active.isEmpty()) item {
             Column(
                 Modifier.fillMaxWidth().padding(top = 86.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -89,7 +105,8 @@ internal fun DownloadsScreen(
                 Button(onClick = browse) { Text("Buscar música") }
             }
         }
-        items(state.ready, key = { it.track.url }) { entry ->
+        if (state.ready.isNotEmpty() && tracks.isEmpty()) item { Text("Sin resultados en Descargas.", color = Muted) }
+        items(saved, key = { it.track.url }) { entry ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     TrackRow(entry.track, { play(tracks, tracks.indexOf(entry.track)) })

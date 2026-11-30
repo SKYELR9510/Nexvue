@@ -32,6 +32,7 @@ import java.io.IOException
 class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private var session: MediaSession? = null
+    private val sleepTimer get() = (application as NexvueApplication).sleepTimer
     private val streams = LruCache<String, Pair<Long, StreamInfo>>(16)
 
     override fun onCreate() {
@@ -46,6 +47,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        sleepTimer.attach { player.pause() }
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -57,6 +59,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
+                sleepTimer.check()
                 if (player.isPlaying && events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                     recordCurrentTrack()
                 }
@@ -88,6 +91,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onDestroy() {
+        sleepTimer.detach()
         session?.release()
         session = null
         player.release()

@@ -12,8 +12,18 @@ android {
         applicationId = "com.silva.nexvue"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
+        manifestPlaceholders["nexvueLabel"] = "Nexvue"
+    }
+
+    buildTypes {
+        debug {
+            if (providers.gradleProperty("nexvueSideBySide").orNull == "true") {
+                applicationIdSuffix = ".preview"
+                manifestPlaceholders["nexvueLabel"] = "Nexvue Prueba"
+            }
+        }
     }
 
     compileOptions {
@@ -36,6 +46,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

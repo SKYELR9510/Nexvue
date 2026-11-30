@@ -15,3 +15,9 @@ Nexvue conserva las descargas en el almacenamiento privado de la app. La reprodu
 Con JDK 17 y Android SDK 35, ejecutar `./gradlew lintDebug assembleDebug`. En Windows, usar `.\gradlew.bat lintDebug assembleDebug`. La APK queda en `app/build/outputs/apk/debug/app-debug.apk`.
 
 La búsqueda y la reproducción dependen de los flujos públicos que NewPipe Extractor pueda resolver. El modo Video requiere un flujo que incluya audio y video.
+
+## Controles y biblioteca en la versión 0.3.0
+
+El reproductor incluye aleatorio, repetición de la cola o de una pista, temporizador y letras cuando LRCLIB encuentra una coincidencia. El menú de canción permite reproducir a continuación y compartir su enlace. Biblioteca y Descargas permiten buscar y ordenar, y las listas locales admiten creación, edición del nombre y retirada de canciones.
+
+Para una instalación de prueba paralela que conserve la instalación anterior, compila con `./gradlew :app:assembleDebug -PnexvueSideBySide=true`. Android mostrará esa variante como **Nexvue Prueba**, con una biblioteca independiente.
