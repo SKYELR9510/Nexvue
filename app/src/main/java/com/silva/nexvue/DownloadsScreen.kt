@@ -66,7 +66,7 @@ internal fun DownloadsScreen(
                 RoundControl(R.raw.nexvue_down, "Volver a biblioteca", back)
                 SectionTitle("Descargas")
             }
-            Text("${songsLabel(state.ready.size)} sin conexión · ${fileSize(state.ready.sumOf { it.bytes })}", color = Muted)
+            DownloadStorageCard(state)
         }
         if (state.ready.isNotEmpty()) item {
             OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(),
@@ -106,6 +106,7 @@ internal fun DownloadsScreen(
             }
         }
         if (state.ready.isNotEmpty() && tracks.isEmpty()) item { Text("Sin resultados en Descargas.", color = Muted) }
+        if (saved.isNotEmpty()) item { Subheading("Guardado en este dispositivo") }
         items(saved, key = { it.track.url }) { entry ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -119,5 +120,5 @@ internal fun DownloadsScreen(
     }
 }
 
-private fun fileSize(bytes: Long): String =
+internal fun fileSize(bytes: Long): String =
     if (bytes == 0L) "0 MB" else String.format(Locale.getDefault(), "%.1f MB", bytes / 1_000_000.0)

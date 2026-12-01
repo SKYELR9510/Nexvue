@@ -1,6 +1,8 @@
 package com.silva.nexvue.data
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.silva.nexvue.playback.MusicStreams
 import java.io.File
 import java.io.IOException
@@ -41,6 +43,16 @@ data class OfflineState(
 
 /** Completed files are published by renaming their directory on the same filesystem. */
 class OfflineDownloads(context: Context) {
+    private val policies = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
+    private val networks = context.getSystemService(ConnectivityManager::class.java)
+    private val wifiSetting = MutableStateFlow(policies.getBoolean("wifi_only", false))
+    val wifiOnly = wifiSetting.asStateFlow()
+
+    fun setWifiOnly(value: Boolean) {
+        policies.edit().putBoolean("wifi_only", value).apply()
+        wifiSetting.value = value
+    }
+
     private val root = File(context.filesDir, "offline")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val downloadSlots = Semaphore(2)
@@ -70,6 +82,9 @@ class OfflineDownloads(context: Context) {
             try {
                 loadSaved.join()
                 val entry = downloadSlots.withPermit {
+                    if (wifiSetting.value &&
+                        networks?.getNetworkCapabilities(networks.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true
+                    ) return@withPermit null
                     withContext(Dispatchers.IO) {
                         staging.deleteRecursively()
                         if (!staging.mkdirs()) throw IOException("No se pudo preparar el almacenamiento.")
@@ -78,6 +93,10 @@ class OfflineDownloads(context: Context) {
                         writeTrack(track, staging)
                         OfflineTrack(track, File(staging, "audio").length())
                     }
+                }
+                if (entry == null) {
+                    current.update { it.copy(message = "Conéctate a Wi-Fi para iniciar la descarga.") }
+                    return@launch
                 }
                 if (!staging.renameTo(destination)) throw IOException("No se pudo guardar la canción.")
                 current.update { it.copy(ready = listOf(withLocalArtwork(entry)) + it.ready, message = "Descarga completada") }

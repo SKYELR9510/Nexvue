@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.silva.nexvue.data.LocalPlaylist
+import com.silva.nexvue.data.MusicFilter
 import com.silva.nexvue.data.Track
 
 internal fun songsLabel(count: Int): String = if (count == 1) "1 canción" else "$count canciones"
@@ -90,7 +91,6 @@ internal fun PlaylistDetail(
     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = back) { Text("Volver") }
                 androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                 IconButton(onClick = { alphabetical = !alphabetical }) {
                     Icon(Icons.AutoMirrored.Outlined.Sort,
@@ -110,8 +110,11 @@ internal fun PlaylistDetail(
                     }
                 }
             }
-            SectionTitle(list.name)
-            Text(songsLabel(list.tracks.size), color = Muted)
+            EditorialCollectionHero(
+                list.name, list.tracks.firstOrNull()?.artwork, MusicFilter.PLAYLISTS,
+                songsLabel(list.tracks.size), back,
+                play = tracks.takeIf { it.isNotEmpty() }?.let { { play(tracks, 0) } },
+            )
         }
         item {
             OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(),

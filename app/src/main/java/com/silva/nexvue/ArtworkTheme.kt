@@ -21,11 +21,12 @@ import kotlin.math.roundToInt
 
 internal data class ArtworkTheme(val first: Color, val second: Color) {
     val accent: Color get() = lerp(first, Color.White, .54f)
+    val panelColor: Color get() = lerp(Panel, first, .14f)
 
     fun backdrop() = Brush.verticalGradient(
-        0f to lerp(Ink, first, .24f),
-        .55f to lerp(Ink, second, .10f),
-        1f to Ink,
+        0f to lerp(Ink, first, .26f),
+        .48f to lerp(Ink, second, .18f),
+        1f to lerp(Ink, first, .50f),
     )
 
     fun glass() = Brush.verticalGradient(

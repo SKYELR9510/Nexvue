@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -76,7 +78,16 @@ private sealed interface LyricsState {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LyricsSheet(track: Track, duration: Long, position: Long, seek: (Long) -> Unit, close: () -> Unit) {
+internal fun LyricsSheet(
+    track: Track,
+    duration: Long,
+    position: Long,
+    theme: ArtworkTheme,
+    playing: Boolean,
+    toggle: () -> Unit,
+    seek: (Long) -> Unit,
+    close: () -> Unit,
+) {
     var attempt by remember(track.url) { mutableStateOf(0) }
     var state by remember(track.url) { mutableStateOf<LyricsState>(LyricsState.Pending) }
     LaunchedEffect(track.url, attempt, duration > 0) {
@@ -89,10 +100,11 @@ internal fun LyricsSheet(track: Track, duration: Long, position: Long, seek: (Lo
             LyricsState.Failure
         }
     }
-    ModalBottomSheet(onDismissRequest = close, containerColor = Panel) {
+    ModalBottomSheet(onDismissRequest = close, containerColor = theme.panelColor) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 20.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+                Artwork(track.artwork, Modifier.size(48.dp), radius = 9)
+                Column(Modifier.weight(1f).padding(start = 11.dp)) {
                     Subheading("Letra")
                     Text(track.title, color = Paper, fontWeight = FontWeight.SemiBold)
                     if (track.artist.isNotBlank()) Text(track.artist, color = Muted)
@@ -118,18 +130,23 @@ internal fun LyricsSheet(track: Track, duration: Long, position: Long, seek: (Lo
                         Modifier.heightIn(max = 420.dp).padding(top = 12.dp), state = list,
                         contentPadding = PaddingValues(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        if (timed.isEmpty()) item { Text(result.value.plain.orEmpty(), fontSize = 17.sp, lineHeight = 27.sp) }
+                        if (timed.isEmpty()) item { Text(result.value.plain.orEmpty(), fontFamily = FontFamily.Serif, fontSize = 19.sp, lineHeight = 29.sp) }
                         else itemsIndexed(timed) { index, line ->
-                            Text(line.text, fontSize = 21.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold,
-                                color = if (index == active) Lime else Muted,
+                            Text(line.text, fontFamily = FontFamily.Serif,
+                                fontSize = 23.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold,
+                                color = if (index == active) Lime else Paper.copy(alpha = .72f),
                                 modifier = Modifier.fillMaxWidth()
-                                    .background(if (index == active) Active else Panel, RoundedCornerShape(11.dp))
+                                    .background(if (index == active) Ink.copy(alpha = .52f) else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(11.dp))
                                     .clickable { seek(line.timeMillis) }.padding(horizontal = 10.dp, vertical = 10.dp))
                         }
                     }
                     Text("Letras de LRCLIB",
                         color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 9.dp))
                 }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.Center) {
+                RoundControl(if (playing) R.raw.nexvue_pause_accent else R.raw.nexvue_play_accent,
+                    if (playing) "Pausar" else "Reproducir", toggle, 44.dp, Lime)
             }
         }
     }

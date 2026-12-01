@@ -8,7 +8,7 @@
 
     <application
         android:name=".NexvueApplication"
-        android:icon="@drawable/nexvue_icon"
+        android:icon="@drawable/nexvue_neon"
         android:label="${nexvueLabel}"
         android:theme="@style/Theme.Nexvue">
         <activity android:name=".MainActivity" android:exported="true">
