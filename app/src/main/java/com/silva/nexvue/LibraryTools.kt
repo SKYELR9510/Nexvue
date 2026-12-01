@@ -64,6 +64,7 @@ internal fun PlaylistDetail(
     delete: () -> Unit,
     removeTrack: (String) -> Unit,
     togglePinned: () -> Unit,
+    offline: com.silva.nexvue.data.OfflineState,
     downloadList: () -> Unit,
     play: (List<Track>, Int) -> Unit,
     options: (Track) -> Unit,
@@ -127,8 +128,10 @@ internal fun PlaylistDetail(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Button(onClick = { play(tracks, 0) }) { Text("Reproducir todo") }
-                TextButton(onClick = downloadList) { Text("Descargar lista") }
             }
+        }
+        if (list.tracks.isNotEmpty()) item {
+            DownloadAllButton(list.tracks, offline, Modifier.padding(top = 4.dp), download = downloadList)
         }
         if (tracks.isEmpty()) item {
             Text(if (query.isBlank()) "Añade canciones desde el menú de una pista." else "Sin resultados.", color = Muted)

@@ -11,6 +11,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import com.silva.nexvue.data.OfflineState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.ui.platform.LocalConfiguration
@@ -317,6 +320,22 @@ private fun Nexvue(
         section = Section.DOWNLOADS
         userListName = null
     }
+    fun downloadAll(tracks: List<Track>) {
+        val taken = (offline.ready.map { it.track.url } + offline.active.map { it.track.url }).toHashSet()
+        val pending = tracks.distinctBy(Track::url).filterNot { it.url in taken }
+        if (pending.isEmpty()) {
+            coroutineScope.launch { snackbars.showSnackbar("Estas canciones ya están descargadas.") }
+            return
+        }
+        pending.forEach(downloads::download)
+        coroutineScope.launch {
+            val result = snackbars.showSnackbar(
+                "Descargando ${songsLabel(pending.size)} · dos a la vez", actionLabel = "Ver",
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) openDownloads()
+        }
+    }
     val play: (List<Track>, Int) -> Unit = { tracks, index -> start(tracks, index) }
     var collectionFromHome by rememberSaveable { mutableStateOf(false) }
     fun closeCollection() {
@@ -482,7 +501,8 @@ private fun Nexvue(
                     )
                     Section.SEARCH -> Search(model, saved,
                         { tracks, index -> start(tracks, index, video = model.collection == null && model.filter == MusicFilter.VIDEOS) },
-                        { optionsTrack = it }, ::openDownloads, library::recordSearch, library::clearSearches, ::closeCollection)
+                        { optionsTrack = it }, ::openDownloads, library::recordSearch, library::clearSearches, ::closeCollection,
+                        offline = offline, downloadAll = ::downloadAll)
                     Section.SETTINGS -> EditorialSettings(
                         downloads = downloads,
                         state = offline,
@@ -495,16 +515,15 @@ private fun Nexvue(
                     Section.LIBRARY -> if (userList == null) {
                         Library(saved, ::openDownloads, { section = Section.SETTINGS },
                             { userListName = it }, { listEditor = true }, play,
-                            { tracks -> start(tracks, tracks.indices.random(), shuffle = true) }, { optionsTrack = it })
+                            { tracks -> start(tracks, tracks.indices.random(), shuffle = true) }, { optionsTrack = it },
+                            downloadAll = ::downloadAll)
                     } else {
                         PlaylistDetail(userList, back = { userListName = null }, rename = { listEditor = true },
                             delete = { library.deletePlaylist(userList.name); userListName = null },
                             removeTrack = { library.removeFromPlaylist(userList.name, it) },
                             togglePinned = { library.togglePlaylistPinned(userList.name) },
-                            downloadList = {
-                                userList.tracks.forEach(downloads::download)
-                                openDownloads()
-                            },
+                            offline = offline,
+                            downloadList = { downloadAll(userList.tracks) },
                             play = play, options = { optionsTrack = it })
                     }
                 }
@@ -982,6 +1001,8 @@ private fun Search(
     recordSearch: (String) -> Unit,
     clearHistory: () -> Unit,
     closeCollection: () -> Unit,
+    offline: OfflineState,
+    downloadAll: (List<Track>) -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val collection = model.collection
@@ -1010,6 +1031,9 @@ private fun Search(
                 }
                 tracks.isEmpty() -> item { Text("No hay pistas disponibles.", color = Muted) }
                 else -> {
+                    item {
+                        DownloadAllButton(tracks, offline, Modifier.padding(top = 10.dp)) { downloadAll(tracks) }
+                    }
                     item { Subheading(if (collection.artist) "Canciones populares" else "Canciones") }
                     itemsIndexed(tracks) { index, track -> TrackRow(track, { play(tracks, index) }, { options(track) }) }
                 }
@@ -1215,6 +1239,7 @@ private fun Library(
     play: (List<Track>, Int) -> Unit,
     shuffle: (List<Track>) -> Unit,
     options: (Track) -> Unit,
+    downloadAll: (List<Track>) -> Unit,
 ) {
     var filter by rememberSaveable { mutableStateOf("Todo") }
     var showFilters by rememberSaveable { mutableStateOf(false) }
@@ -1260,6 +1285,11 @@ private fun Library(
                         if (favorites.isNotEmpty()) DropdownMenuItem(
                             text = { Text("Reproducir favoritos en aleatorio") },
                             onClick = { showActions = false; shuffle(favorites) },
+                        )
+                        if (saved.favorites.isNotEmpty()) DropdownMenuItem(
+                            text = { Text("Descargar todos los favoritos") },
+                            leadingIcon = { Icon(Icons.Outlined.Download, null) },
+                            onClick = { showActions = false; downloadAll(saved.favorites) },
                         )
                     }
                 }

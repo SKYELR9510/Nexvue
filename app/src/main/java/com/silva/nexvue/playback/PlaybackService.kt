@@ -38,7 +38,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val http = DefaultHttpDataSource.Factory()
-        val source = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, http)) { spec ->
+        val source = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, ChunkedDataSource.Factory(http))) { spec ->
             if (spec.uri.scheme == "nexvue") resolveRequest(spec) else spec
         }
         player = ExoPlayer.Builder(this)
@@ -102,7 +102,18 @@ class PlaybackService : MediaSessionService() {
         player.currentMediaItem?.track()?.let { (application as NexvueApplication).library.record(it) }
     }
 
-    private fun streamInfo(url: String): StreamInfo {
+    private val lookups = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+    // En modo Video, las mitades de audio y video piden la misma pista a la vez: una sola consulta basta.
+    private fun streamInfo(url: String): StreamInfo = synchronized(lookups.getOrPut(url) { Any() }) {
+        try {
+            cachedStreamInfo(url)
+        } finally {
+            if (lookups.size > 32) lookups.clear()
+        }
+    }
+
+    private fun cachedStreamInfo(url: String): StreamInfo {
         val now = SystemClock.elapsedRealtime()
         streams.get(url)?.let { (resolved, info) ->
             if (now - resolved < 5 * 60_000L) return info

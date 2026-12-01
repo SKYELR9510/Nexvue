@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -137,3 +138,48 @@ internal fun DownloadsScreen(
 
 internal fun fileSize(bytes: Long): String =
     if (bytes == 0L) "0 MB" else String.format(Locale.getDefault(), "%.1f MB", bytes / 1_000_000.0)
+
+/**
+ * Descarga en bloque de una lista, álbum o artista. Indica cuántas pistas faltan, cuántas están
+ * en curso y se desactiva cuando todo está guardado.
+ */
+@Composable
+internal fun DownloadAllButton(tracks: List<Track>, state: OfflineState, modifier: Modifier = Modifier, download: () -> Unit) {
+    val saved = remember(tracks, state.ready) {
+        val ready = state.ready.mapTo(HashSet()) { it.track.url }
+        tracks.count { it.url in ready }
+    }
+    val running = remember(tracks, state.active) {
+        val active = state.active.mapTo(HashSet()) { it.track.url }
+        tracks.count { it.url in active }
+    }
+    val missing = tracks.size - saved - running
+    val done = tracks.isNotEmpty() && saved == tracks.size
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier.fillMaxWidth().height(48.dp).glass(shape)
+            .pressable(shape, enabled = missing > 0, pressedScale = .97f, onClick = download)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        when {
+            done -> Icon(Icons.Outlined.DownloadDone, null, Modifier.size(20.dp), tint = Accent)
+            running > 0 -> androidx.compose.material3.CircularProgressIndicator(
+                Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp)
+            else -> Icon(Icons.Outlined.Download, null, Modifier.size(20.dp), tint = Accent)
+        }
+        Text(
+            when {
+                done -> "Todo descargado"
+                missing == 0 -> "Descargando ${songsLabel(running)}…"
+                saved + running > 0 -> "Descargar las ${songsLabel(missing)} que faltan"
+                else -> "Descargar todo · ${songsLabel(missing)}"
+            },
+            Modifier.weight(1f), color = if (missing > 0) Paper else Muted,
+            fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+        if (saved > 0 && !done) Text("$saved/${tracks.size}", color = Muted, fontSize = 13.sp)
+    }
+}

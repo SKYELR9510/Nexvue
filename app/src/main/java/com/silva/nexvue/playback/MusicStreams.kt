@@ -17,9 +17,9 @@ internal object MusicStreams {
             it.audioTrackType == null || it.audioTrackType == AudioTrackType.ORIGINAL
         }.thenByDescending { it.format == MediaFormat.M4A }.thenByDescending { it.averageBitrate })
 
-    /** Mejor video sin audio hasta 1080p, priorizando H.264 por compatibilidad con los decodificadores. */
+    /** Mejor video sin audio hasta 720p (arranque rápido), priorizando H.264 por compatibilidad. */
     fun videoOnly(info: StreamInfo): VideoStream? = info.videoOnlyStreams
-        .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.height in 1..1080 }
+        .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.height in 1..720 }
         .sortedWith(compareByDescending<VideoStream> { it.codec.orEmpty().startsWith("avc") }
             .thenByDescending { it.format == MediaFormat.MPEG_4 }
             .thenByDescending { it.height }
