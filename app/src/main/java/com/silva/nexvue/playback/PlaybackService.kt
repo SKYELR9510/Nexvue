@@ -42,7 +42,7 @@ class PlaybackService : MediaSessionService() {
             if (spec.uri.scheme == "nexvue") resolveRequest(spec) else spec
         }
         player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(ProgressiveMediaSource.Factory(source))
+            .setMediaSourceFactory(NexvueMediaSourceFactory(ProgressiveMediaSource.Factory(source)))
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -116,18 +116,25 @@ class PlaybackService : MediaSessionService() {
 
     private fun resolveRequest(spec: DataSpec): DataSpec {
         val url = playbackUrl(spec.uri) ?: throw IOException("Falta la dirección de la canción.")
-        val videoMode = videoRequested(spec.uri)
+        val part = streamPart(spec.uri)
+        val videoMode = videoRequested(spec.uri) && part != PART_AUDIO
         if (!videoMode) {
             val local = (application as NexvueApplication).offline.localAudio(url)
             if (local != null) return spec.withUri(Uri.fromFile(local))
             if (offlineRequested(spec.uri)) throw IOException("La descarga ya no está disponible.")
         }
         val info = streamInfo(url)
-        val video = info.videoStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        val muxed = info.videoStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
             .maxByOrNull { it.height }
         val audio = MusicStreams.audio(info).firstOrNull()
-        val stream = if (videoMode) video else audio ?: video
-        val address = stream?.content ?: throw IOException("No hay un formato reproducible disponible.")
+        val stream = when {
+            // YouTube entrega el video sin audio; el audio llega por la otra mitad de MergingMediaSource.
+            part == PART_VIDEO -> MusicStreams.videoOnly(info) ?: muxed
+            videoMode -> muxed ?: MusicStreams.videoOnly(info)
+            else -> audio ?: muxed
+        }
+        val address = stream?.content ?: throw IOException(
+            if (videoMode) "Este video no tiene un formato reproducible." else "No hay un formato reproducible disponible.")
         return spec.buildUpon()
             .setUri(Uri.parse(address))
             .setHttpRequestHeaders(spec.httpRequestHeaders + MusicStreams.headers(address))

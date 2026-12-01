@@ -11,6 +11,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -471,6 +476,8 @@ private fun Nexvue(
                         downloads = ::openDownloads,
                         startMix = { tracks -> start(tracks, shuffle = false) },
                         play = play,
+                        playVideo = { tracks, index -> start(tracks, index, video = true) },
+                        radio = { radioTrack = it },
                         options = { optionsTrack = it },
                     )
                     Section.SEARCH -> Search(model, saved,
@@ -594,6 +601,20 @@ private fun IconPress(description: String, onClick: () -> Unit, size: androidx.c
 
 private val genres = listOf("Indie", "Electrónica", "Soul", "Latino", "Salsa", "Rock", "Pop", "Cumbia", "Urbano", "Música criolla")
 
+private data class Mood(val title: String, val query: String)
+
+private val moods = listOf(
+    Mood("Relajación", "música relajante chill"),
+    Mood("Energía", "música con energía éxitos"),
+    Mood("Fiesta", "fiesta latina éxitos"),
+    Mood("Entrenamiento", "música para entrenar gym"),
+    Mood("Concentración", "música para concentrarse estudiar"),
+    Mood("Romance", "baladas románticas"),
+    Mood("Para dormir", "música para dormir"),
+    Mood("Tristeza", "canciones tristes"),
+    Mood("Viaje", "música para viajar en carretera"),
+)
+
 @Composable
 private fun Home(
     saved: LibraryState,
@@ -608,83 +629,118 @@ private fun Home(
     downloads: () -> Unit,
     startMix: (List<Track>) -> Unit,
     play: (List<Track>, Int) -> Unit,
+    playVideo: (List<Track>, Int) -> Unit,
+    radio: (Track) -> Unit,
     options: (Track) -> Unit,
 ) {
-    var mood by rememberSaveable { mutableStateOf(0) }
-    val pick = editorialPicks[mood]
-    val openPick = { discover(pick.query, MusicFilter.PLAYLISTS) }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val waiting = loadingCatalog && (catalog == null || catalog.isEmpty)
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    NexvueBrand(compact = true)
-                    SectionTitle("Inicio", Modifier.padding(top = 2.dp))
-                }
-                RoundControl(R.raw.nexvue_search, "Explorar", search, 42.dp)
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                NexvueBrand(Modifier.weight(1f))
+                RoundControl(R.raw.nexvue_search, "Buscar", search, 42.dp)
             }
         }
+        // Estados de ánimo: cada chip abre listas para ese momento.
         item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("Para ti", "Fiesta", "Relajación").withIndex().toList()) { (index, title) ->
-                    NexvueChip(title, selected = mood == index) { mood = index }
-                }
-            }
-        }
-        item {
-            val shape = RoundedCornerShape(16.dp)
-            Box(Modifier.fillMaxWidth().height(210.dp).background(Panel, shape)
-                .pressable(shape, pressedScale = .985f, onClick = openPick)) {
-                Image(painterResource(pick.image), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    .30f to Color.Transparent, .72f to Ink.copy(alpha = .62f), 1f to Ink.copy(alpha = .94f),
-                )))
-                Column(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 15.dp, end = 76.dp)) {
-                    Eyebrow("Selección Nexvue", Paper.copy(alpha = .82f))
-                    Text(pick.title, fontFamily = DisplayFont, fontSize = 28.sp, lineHeight = 32.sp, letterSpacing = (-0.8).sp,
-                        fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 3.dp))
-                    Text(pick.subtitle, fontSize = 13.sp, color = Paper.copy(alpha = .86f), maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
-                }
-                Box(Modifier.align(Alignment.BottomEnd).padding(14.dp)) {
-                    RoundControl(R.raw.nexvue_play_accent, "Explorar ${pick.title}", openPick, 48.dp, Accent)
-                }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                items(moods, key = Mood::title) { mood -> NexvueChip(mood.title) { discover(mood.query, MusicFilter.PLAYLISTS) } }
             }
         }
         item {
             val mix = remember(saved) { saved.sessionMix() }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HomeAction("Tu sesión", R.raw.nexvue_play_accent, Modifier.weight(1f), mix.isNotEmpty()) {
-                    startMix(mix)
-                }
+            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HomeAction("Tu sesión", R.raw.nexvue_play_accent, Modifier.weight(1f), mix.isNotEmpty()) { startMix(mix) }
                 HomeAction("Descargas", R.raw.nexvue_library, Modifier.weight(1f), onClick = downloads)
             }
-            if (mix.isEmpty()) Text("Tu sesión se crea cuando empieces a escuchar o guardar música.",
-                color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
         }
-        item { Subheading("Canciones del momento") }
+
+        // Escucha rápida: cuadrícula de canciones que se desplaza en columnas de cuatro.
         val songs = catalog?.songs.orEmpty()
-        if (songs.isEmpty()) item {
-            if (loadingCatalog) TrackListSkeleton(3)
-            else CatalogFallback(false, "Buscar canciones", reload) { discover("éxitos del momento", MusicFilter.PLAYLISTS) }
+        item {
+            ShelfHeader("Escucha rápida", "Empieza con una canción",
+                action = songs.takeIf { it.isNotEmpty() }?.let { { "Reproducir todo" to { play(songs, 0) } } })
         }
-        itemsIndexed(songs.take(3), key = { _, track -> "popular:" + track.url }) { index, track ->
-            TrackRow(track, { play(songs, index) }, { options(track) })
+        item {
+            when {
+                songs.isNotEmpty() -> SongGrid(songs, ranked = false, play = { play(songs, it) }, options = options)
+                waiting -> TrackListSkeleton(4)
+                else -> CatalogFallback(false, "Buscar canciones", reload) { discover("éxitos del momento", MusicFilter.PLAYLISTS) }
+            }
         }
-        item { Subheading("Listas para explorar") }
-        item { EditorialMixes(discover) }
-        item { Subheading("Artistas populares") }
+
+        if (saved.recent.isNotEmpty()) {
+            item { ShelfHeader("Vuelve a escuchar", "Tu historial") }
+            item {
+                val recent = saved.recent.take(20)
+                LazyHorizontalGrid(
+                    rows = GridCells.Fixed(2),
+                    modifier = Modifier.fillMaxWidth().height(372.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    gridItemsIndexed(recent, key = { _, track -> "again:" + track.url }) { index, track ->
+                        ShelfTile(track.title, track.artist, track.artwork, Modifier.width(136.dp),
+                            options = { options(track) }) { play(recent, index) }
+                    }
+                }
+            }
+        }
+
+        // Mixes: una radio por cada artista que escuchas, sembrada con su canción más reciente.
+        val seeds = saved.recent.filter { it.artist.isNotBlank() }.distinctBy { it.artist.lowercase() }.take(8)
+        if (seeds.isNotEmpty()) {
+            item { ShelfHeader("Mixes para ti", "Hecho con tu música") }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    itemsIndexed(seeds, key = { _, track -> "mix:" + track.url }) { index, seed ->
+                        MixTile(seed, index) { radio(seed) }
+                    }
+                }
+            }
+        }
+
+        val videos = catalog?.videos.orEmpty()
+        if (videos.isNotEmpty() || waiting) {
+            item { ShelfHeader("Videos musicales", "Mira y escucha") }
+            item {
+                if (videos.isEmpty()) TileRailSkeleton(count = 2)
+                else LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    itemsIndexed(videos, key = { _, track -> "video:" + track.url }) { index, track ->
+                        VideoTile(track) { playVideo(videos, index) }
+                    }
+                }
+            }
+        }
+
+        val charts = catalog?.charts.orEmpty()
+        if (charts.isNotEmpty() || waiting) {
+            item {
+                ShelfHeader("Éxitos del momento", "Lo más escuchado",
+                    action = charts.takeIf { it.isNotEmpty() }?.let { { "Reproducir todo" to { play(charts, 0) } } })
+            }
+            item {
+                if (charts.isEmpty()) TrackListSkeleton(4)
+                else SongGrid(charts, ranked = true, play = { play(charts, it) }, options = options)
+            }
+        }
+
+        item { ShelfHeader("Artistas populares", "Descubre") }
         item {
             CollectionRail(catalog?.artists.orEmpty(), loadingCatalog, true, "Buscar artistas", reload,
                 { discover("pop latino", MusicFilter.ARTISTS) }, { openCollection(it, MusicFilter.ARTISTS) })
         }
-        item { Subheading("Álbumes y sencillos populares") }
-        item {
-            CollectionRail(catalog?.albums.orEmpty(), loadingCatalog, false, "Buscar álbumes", reload,
-                { discover("pop latino", MusicFilter.ALBUMS) }, { openCollection(it, MusicFilter.ALBUMS) })
+
+        val releases = catalog?.releases.orEmpty()
+        if (releases.isNotEmpty() || waiting) {
+            item { ShelfHeader("Nuevos lanzamientos", "Recién salidos") }
+            item {
+                CollectionRail(releases, loadingCatalog, false, "Buscar álbumes", reload,
+                    { discover("nuevos lanzamientos", MusicFilter.ALBUMS) }, { openCollection(it, MusicFilter.ALBUMS) })
+            }
         }
-        item { Subheading("Estaciones populares") }
+
+        item { ShelfHeader("Estaciones", "Música sin parar") }
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(homeStations, key = HomeStation::title) { item ->
@@ -709,38 +765,132 @@ private fun Home(
                 }
             }
         }
-        item { Subheading("Listas destacadas") }
+
+        item { ShelfHeader("Álbumes y sencillos", "De tus artistas del momento") }
+        item {
+            CollectionRail(catalog?.albums.orEmpty(), loadingCatalog, false, "Buscar álbumes", reload,
+                { discover("pop latino", MusicFilter.ALBUMS) }, { openCollection(it, MusicFilter.ALBUMS) })
+        }
+
+        item { ShelfHeader("Listas destacadas", "Seleccionadas para ti") }
         item {
             CollectionRail(catalog?.playlists.orEmpty(), loadingCatalog, false, "Explorar listas", reload,
                 { discover("éxitos del momento", MusicFilter.PLAYLISTS) }, { openCollection(it, MusicFilter.PLAYLISTS) })
         }
-        if (saved.recent.isNotEmpty()) {
-            item { Subheading("Vuelve a escuchar") }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(saved.recent.take(10), key = Track::url) { track ->
-                        CollectionCard(track.title, track.artist, track.artwork, Modifier.width(136.dp),
-                            options = { options(track) }) {
-                            play(saved.recent, saved.recent.indexOf(track))
-                        }
-                    }
+
+        item { ShelfHeader("Selección Nexvue", "Para cada momento") }
+        item { EditorialMixes(discover) }
+    }
+}
+
+/** Cabecera de estante: contexto pequeño arriba, título grande y una acción opcional en píldora. */
+@Composable
+private fun ShelfHeader(title: String, context: String, action: (() -> Pair<String, () -> Unit>)? = null) {
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
+        Column(Modifier.weight(1f)) {
+            Eyebrow(context)
+            Text(title, style = Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        action?.invoke()?.let { (label, onClick) ->
+            val shape = CircleShape
+            Text(label, color = Paper, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.glass(shape).pressable(shape, pressedScale = .94f, onClick = onClick)
+                    .padding(horizontal = 14.dp, vertical = 8.dp))
+        }
+    }
+}
+
+/** Cuadrícula horizontal de cuatro filas; cada columna ocupa casi todo el ancho para insinuar la siguiente. */
+@Composable
+private fun SongGrid(tracks: List<Track>, ranked: Boolean, play: (Int) -> Unit, options: (Track) -> Unit) {
+    val column = (LocalConfiguration.current.screenWidthDp.dp - 76.dp).coerceIn(240.dp, 420.dp)
+    LazyHorizontalGrid(
+        rows = GridCells.Fixed(4),
+        modifier = Modifier.fillMaxWidth().height(4 * 58.dp + 3 * 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        gridItemsIndexed(tracks, key = { _, track -> (if (ranked) "chart:" else "quick:") + track.url }) { index, track ->
+            Row(
+                Modifier.width(column).height(58.dp)
+                    .pressable(RoundedCornerShape(10.dp), pressedScale = .985f) { play(index) }.padding(end = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Artwork(track.artwork, Modifier.size(50.dp), radius = 6)
+                if (ranked) Text("${index + 1}", Modifier.width(22.dp), color = Paper, fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                TrackText(track, Modifier.weight(1f))
+                IconPress("Opciones de la canción", { options(track) }, 38.dp) {
+                    FigmaIcon(R.raw.nexvue_more, null, 19.dp, tint = Muted)
                 }
             }
         }
-        item { Subheading("Explorar géneros") }
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(genres) { genre -> NexvueChip(genre) { discover(genre, MusicFilter.SONGS) } }
+    }
+}
+
+@Composable
+private fun ShelfTile(
+    title: String,
+    subtitle: String,
+    artwork: String?,
+    modifier: Modifier,
+    options: (() -> Unit)? = null,
+    open: () -> Unit,
+) {
+    Column(modifier.pressable(RoundedCornerShape(10.dp), pressedScale = .96f, onClick = open)) {
+        Box {
+            Artwork(artwork, Modifier.fillMaxWidth().aspectRatio(1f), radius = 8)
+            if (options != null) Box(
+                Modifier.align(Alignment.TopEnd).padding(6.dp).size(30.dp).darkGlass(CircleShape, Ink)
+                    .pressable(CircleShape, pressedScale = .88f, onClick = options),
+                contentAlignment = Alignment.Center,
+            ) { FigmaIcon(R.raw.nexvue_more, "Opciones de la canción", 16.dp) }
+        }
+        Text(title, Modifier.padding(top = 6.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.2).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (subtitle.isNotBlank()) Text(subtitle, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+private val mixTones = listOf(
+    Color(0xFF7A3B2E), Color(0xFF3E4F7A), Color(0xFF2F6A55), Color(0xFF6B3F72),
+    Color(0xFF7A6630), Color(0xFF2E5F73), Color(0xFF73304A), Color(0xFF4A6A2E),
+)
+
+@Composable
+private fun MixTile(seed: Track, index: Int, open: () -> Unit) {
+    val tone = mixTones[index % mixTones.size]
+    val artist = seed.artist.removeSuffix(" - Topic").trim()
+    Column(Modifier.width(156.dp).pressable(RoundedCornerShape(12.dp), pressedScale = .96f, onClick = open)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(tone)) {
+            Artwork(seed.artwork, Modifier.fillMaxSize().graphicsLayer { alpha = .55f }, radius = 10)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                0f to tone.copy(alpha = .15f), 1f to lerp(tone, Ink, .55f).copy(alpha = .95f))))
+            Column(Modifier.align(Alignment.BottomStart).padding(11.dp)) {
+                Eyebrow("Mix", Paper.copy(alpha = .85f))
+                Text(artist, color = Paper, fontSize = 18.sp, lineHeight = 21.sp, fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.4).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        val artists = saved.recent.map(Track::artist).filter { it.isNotBlank() }.distinct().take(5)
-        if (artists.isNotEmpty()) {
-            item { Subheading("Según lo que escuchas") }
-            item { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(artists) { artist -> NexvueChip(artist) { discover(artist, MusicFilter.SONGS) } }
-            } }
+        Text("Mix de $artist", Modifier.padding(top = 6.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("A partir de ${seed.title}", color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun VideoTile(track: Track, open: () -> Unit) {
+    Column(Modifier.width(264.dp).pressable(RoundedCornerShape(12.dp), pressedScale = .97f, onClick = open)) {
+        Box {
+            Artwork(track.artwork, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = 10)
+            Box(Modifier.align(Alignment.Center).size(42.dp).darkGlass(CircleShape, Ink), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.PlayArrow, null, Modifier.size(24.dp), tint = Paper)
+            }
         }
-        item { Spacer(Modifier.height(8.dp)) }
+        Text(track.title, Modifier.padding(top = 7.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.2).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(track.artist, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

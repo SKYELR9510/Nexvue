@@ -36,6 +36,15 @@ fun MediaItem.isOffline(): Boolean = offlineRequested(Uri.parse(mediaId))
 
 fun MediaItem.isVideo(): Boolean = videoRequested(Uri.parse(mediaId))
 
+internal const val PART_VIDEO = "video"
+internal const val PART_AUDIO = "audio"
+private const val PART = "part"
+
+/** Mitad de un video separado en dos flujos: "video" o "audio"; null para un flujo único. */
+fun streamPart(uri: Uri): String? = if (uri.isHierarchical) uri.getQueryParameter(PART) else null
+
+fun Uri.withPart(part: String): Uri = buildUpon().appendQueryParameter(PART, part).build()
+
 fun playbackUrl(uri: Uri) = uri.getQueryParameter(TRACK_URL)
 fun videoRequested(uri: Uri) = uri.isHierarchical && uri.getQueryParameter(VIDEO) == "true"
 
