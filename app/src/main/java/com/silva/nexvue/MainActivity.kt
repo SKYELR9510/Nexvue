@@ -806,7 +806,7 @@ private fun SongGrid(tracks: List<Track>, ranked: Boolean, play: (Int) -> Unit, 
     val column = (LocalConfiguration.current.screenWidthDp.dp - 76.dp).coerceIn(240.dp, 420.dp)
     LazyHorizontalGrid(
         rows = GridCells.Fixed(4),
-        modifier = Modifier.fillMaxWidth().height(4 * 58.dp + 3 * 4.dp),
+        modifier = Modifier.fillMaxWidth().height(244.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
