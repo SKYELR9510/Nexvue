@@ -11,6 +11,30 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import com.silva.nexvue.data.OfflineState
@@ -445,11 +469,12 @@ private fun Nexvue(
         if (tracks.isEmpty()) coroutineScope.launch { snackbars.showSnackbar("No se pudo abrir la estación. Intenta de nuevo.") }
         else start(tracks, shuffle = false)
     }
+    Box(Modifier.fillMaxSize().background(Ink)) {
     Scaffold(
         containerColor = Ink,
         snackbarHost = { SnackbarHost(snackbars) },
         bottomBar = {
-            if (!playerVisible) NexvueDock(section, playback, player, artworkTheme,
+            NexvueDock(section, playback, player, artworkTheme,
                 openPlayer = { nowPlaying = true },
                 select = {
                     if (collectionFromHome && it != Section.SEARCH) closeCollection()
@@ -460,20 +485,6 @@ private fun Nexvue(
         },
     ) { padding ->
         val modifier = Modifier.fillMaxSize().padding(padding)
-        val current = playback.track
-        if (nowPlaying && player != null && current != null) {
-            NowPlaying(player, playback, artworkTheme, saved, { nowPlaying = false },
-                { library.toggleFavorite(current) }, { addTrack = current },
-                downloaded = offline.ready.any { it.track.url == current.url },
-                download = {
-                    downloads.download(current)
-                    nowPlaying = false
-                    openDownloads()
-                },
-                radio = { radioTrack = current },
-                // El reproductor ocupa toda la pantalla, también detrás de la barra de estado.
-                timer = timer, modifier = Modifier.fillMaxSize())
-        } else {
             Column(modifier = modifier.padding(horizontal = 20.dp)) {
                 if (connectionFailed) Text("No se pudo conectar al reproductor. Vuelve a abrir Nexvue.",
                     color = MaterialTheme.colorScheme.error)
@@ -528,7 +539,27 @@ private fun Nexvue(
                     }
                 }
             }
-        }
+    }
+    // El reproductor sube desde el minirreproductor y vuelve a bajar al cerrarse.
+    AnimatedVisibility(
+        visible = playerVisible,
+        enter = slideInVertically(tween(420, easing = EaseDrawer)) { it },
+        exit = slideOutVertically(tween(280, easing = EaseDrawer)) { it },
+    ) {
+        val connected = player ?: return@AnimatedVisibility
+        val current = playback.track ?: return@AnimatedVisibility
+        NowPlaying(connected, playback, artworkTheme, saved, { nowPlaying = false },
+            { library.toggleFavorite(current) }, { addTrack = current },
+            downloaded = offline.ready.any { it.track.url == current.url },
+            download = {
+                downloads.download(current)
+                nowPlaying = false
+                openDownloads()
+            },
+            radio = { radioTrack = current },
+            // El reproductor ocupa toda la pantalla, también detrás de la barra de estado.
+            timer = timer, modifier = Modifier.fillMaxSize())
+    }
     }
 }
 
@@ -549,12 +580,24 @@ private fun NexvueDock(
             delay(500)
         }
     }
+    // Progreso continuo: avanza en línea recta entre lecturas en lugar de saltar cada medio segundo.
+    val smooth by animateFloatAsState(fraction, if (fraction == 0f) snap() else tween(500, easing = LinearEasing),
+        label = "Progreso del minirreproductor")
     Column(
         Modifier.fillMaxWidth()
             .background(Brush.verticalGradient(0f to Color.Transparent, .35f to Ink.copy(alpha = .94f), 1f to Ink))
             .navigationBarsPadding(),
     ) {
-        playback.track?.let { track ->
+        // Aparece una vez, cuando empieza la primera canción: se despliega desde la barra de pestañas.
+        var lastTrack by remember { mutableStateOf(playback.track) }
+        if (playback.track != null) lastTrack = playback.track
+        AnimatedVisibility(
+            visible = playback.track != null,
+            enter = expandVertically(tween(260, easing = EaseOutStrong), expandFrom = Alignment.Bottom) +
+                fadeIn(tween(200, delayMillis = 60)),
+            exit = shrinkVertically(tween(200, easing = EaseOutStrong), shrinkTowards = Alignment.Bottom) + fadeOut(tween(120)),
+        ) {
+          lastTrack?.let { track ->
             val shape = RoundedCornerShape(16.dp)
             Box(
                 Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth()
@@ -568,8 +611,7 @@ private fun NexvueDock(
                     TrackText(track, Modifier.weight(1f))
                     if (playback.loading) CircularProgressIndicator(Modifier.size(20.dp), color = Paper, strokeWidth = 2.dp)
                     IconPress(if (playback.playing) "Pausar" else "Reproducir", { player?.togglePlay() }) {
-                        if (playback.playing) FigmaIcon(R.raw.nexvue_pause, null, 22.dp)
-                        else FigmaIcon(R.raw.nexvue_play_accent, null, 24.dp, tint = Paper)
+                        PlayPauseGlyph(playback.playing, 24.dp)
                     }
                     IconPress("Siguiente", { player?.seekToNext() }) {
                         FigmaIcon(R.raw.nexvue_next, null, 22.dp)
@@ -577,9 +619,10 @@ private fun NexvueDock(
                 }
                 Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp).fillMaxWidth().height(2.dp)
                     .background(Color.White.copy(alpha = .12f), CircleShape)) {
-                    Box(Modifier.fillMaxWidth(fraction).height(2.dp).background(theme.accent, CircleShape))
+                    Box(Modifier.fillMaxWidth(smooth).height(2.dp).background(theme.accent, CircleShape))
                 }
             }
+        }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
             listOf(Section.HOME, Section.SEARCH, Section.LIBRARY).forEach { tab ->
@@ -681,10 +724,19 @@ private fun Home(
                 action = songs.takeIf { it.isNotEmpty() }?.let { { "Reproducir todo" to { play(songs, 0) } } })
         }
         item {
-            when {
-                songs.isNotEmpty() -> SongGrid(songs, ranked = false, play = { play(songs, it) }, options = options)
-                waiting -> TrackListSkeleton(4)
-                else -> CatalogFallback(false, "Buscar canciones", reload) { discover("éxitos del momento", MusicFilter.PLAYLISTS) }
+            val phase = when {
+                songs.isNotEmpty() -> ShelfPhase.READY
+                waiting -> ShelfPhase.LOADING
+                else -> ShelfPhase.FAILED
+            }
+            ShelfCrossfade(phase) { current ->
+                when (current) {
+                    ShelfPhase.READY -> SongGrid(songs, ranked = false, play = { play(songs, it) }, options = options)
+                    ShelfPhase.LOADING -> TrackListSkeleton(4)
+                    ShelfPhase.FAILED -> CatalogFallback(false, "Buscar canciones", reload) {
+                        discover("éxitos del momento", MusicFilter.PLAYLISTS)
+                    }
+                }
             }
         }
 
@@ -723,10 +775,12 @@ private fun Home(
         if (videos.isNotEmpty() || waiting) {
             item { ShelfHeader("Videos musicales", "Mira y escucha") }
             item {
-                if (videos.isEmpty()) TileRailSkeleton(count = 2)
-                else LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    itemsIndexed(videos, key = { _, track -> "video:" + track.url }) { index, track ->
-                        VideoTile(track) { playVideo(videos, index) }
+                ShelfCrossfade(if (videos.isEmpty()) ShelfPhase.LOADING else ShelfPhase.READY) { current ->
+                    if (current == ShelfPhase.LOADING) TileRailSkeleton(count = 2)
+                    else LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        itemsIndexed(videos, key = { _, track -> "video:" + track.url }) { index, track ->
+                            VideoTile(track) { playVideo(videos, index) }
+                        }
                     }
                 }
             }
@@ -739,8 +793,10 @@ private fun Home(
                     action = charts.takeIf { it.isNotEmpty() }?.let { { "Reproducir todo" to { play(charts, 0) } } })
             }
             item {
-                if (charts.isEmpty()) TrackListSkeleton(4)
-                else SongGrid(charts, ranked = true, play = { play(charts, it) }, options = options)
+                ShelfCrossfade(if (charts.isEmpty()) ShelfPhase.LOADING else ShelfPhase.READY) { current ->
+                    if (current == ShelfPhase.LOADING) TrackListSkeleton(4)
+                    else SongGrid(charts, ranked = true, play = { play(charts, it) }, options = options)
+                }
             }
         }
 
@@ -800,6 +856,14 @@ private fun Home(
         item { ShelfHeader("Selección Nexvue", "Para cada momento") }
         item { EditorialMixes(discover) }
     }
+}
+
+private enum class ShelfPhase { LOADING, READY, FAILED }
+
+/** El skeleton se funde con el contenido real en lugar de saltar de golpe. */
+@Composable
+private fun ShelfCrossfade(phase: ShelfPhase, content: @Composable (ShelfPhase) -> Unit) {
+    Crossfade(phase, animationSpec = tween(220, easing = EaseOutStrong), label = "Carga del estante") { content(it) }
 }
 
 /** Cabecera de estante: contexto pequeño arriba, título grande y una acción opcional en píldora. */
@@ -952,11 +1016,20 @@ private fun CollectionRail(
     search: () -> Unit,
     open: (MusicResult.Collection) -> Unit,
 ) {
-    if (entries.isEmpty()) {
-        if (loading) TileRailSkeleton(round) else CatalogFallback(false, action, retry, search)
-    } else LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        items(entries.distinctBy { it.url }, key = { it.url }) { item ->
-            DiscoveryTile(item.title, if (round) "Artista" else "", item.artwork, round) { open(item) }
+    val phase = when {
+        entries.isNotEmpty() -> ShelfPhase.READY
+        loading -> ShelfPhase.LOADING
+        else -> ShelfPhase.FAILED
+    }
+    ShelfCrossfade(phase) { current ->
+        when (current) {
+            ShelfPhase.LOADING -> TileRailSkeleton(round)
+            ShelfPhase.FAILED -> CatalogFallback(false, action, retry, search)
+            ShelfPhase.READY -> LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                items(entries.distinctBy { it.url }, key = { it.url }) { item ->
+                    DiscoveryTile(item.title, if (round) "Artista" else "", item.artwork, round) { open(item) }
+                }
+            }
         }
     }
 }
@@ -1340,7 +1413,10 @@ private fun Library(
         if (filter == "Todo" || filter == "Favoritos") {
             item { Subheading("Favoritos") }
             items(favorites, key = { "favorite:" + it.url }) { track ->
-                TrackRow(track, { play(favorites, favorites.indexOf(track)) }, { options(track) })
+                Box(Modifier.animateItem(fadeInSpec = tween(200), placementSpec = tween(260, easing = EaseInOutStrong),
+                    fadeOutSpec = tween(150))) {
+                    TrackRow(track, { play(favorites, favorites.indexOf(track)) }, { options(track) })
+                }
             }
             if (favorites.isEmpty()) item { Text(if (term.isEmpty()) "Guarda canciones con el corazón." else "Sin favoritos coincidentes.", color = Muted) }
         }
@@ -1608,7 +1684,26 @@ private fun NowPlaying(
             }
         }
     }
-    Box(modifier.background(Ink)) {
+    // Arrastrar hacia abajo cierra el reproductor; si no llega al umbral, vuelve con un muelle
+    // que conserva la velocidad del dedo.
+    var drag by remember { mutableFloatStateOf(0f) }
+    val dismissAt = with(LocalDensity.current) { 140.dp.toPx() }
+    Box(
+        modifier
+            .offset { IntOffset(0, drag.roundToInt()) }
+            .draggable(
+                rememberDraggableState { delta -> drag = (drag + delta).coerceAtLeast(0f) },
+                Orientation.Vertical,
+                onDragStopped = { velocity ->
+                    if (drag > dismissAt || velocity > 2200f) back()
+                    else animate(drag, 0f, velocity, spring(dampingRatio = .86f, stiffness = Spring.StiffnessMediumLow)) { value, _ ->
+                        drag = value
+                    }
+                },
+            )
+            .graphicsLayer { clip = true; shape = RoundedCornerShape(if (drag > 0f) 28.dp else 0.dp) }
+            .background(Ink),
+    ) {
         PlayerBackdrop(track.artwork, theme)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
             Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
@@ -1678,8 +1773,18 @@ private fun NowPlaying(
                         letterSpacing = (-0.4).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 val marked = saved.favorites.any { it.url == track.url }
+                val pop = remember { Animatable(1f) }
+                var wasMarked by remember(track.url) { mutableStateOf(marked) }
+                LaunchedEffect(marked) {
+                    // Solo al marcar: confirma el gesto sin animar cada vez que se abre el reproductor.
+                    if (marked && !wasMarked) {
+                        pop.snapTo(.7f)
+                        pop.animateTo(1f, spring(dampingRatio = .45f, stiffness = Spring.StiffnessMedium))
+                    }
+                    wasMarked = marked
+                }
                 Box(
-                    Modifier.size(38.dp).glass(CircleShape)
+                    Modifier.size(38.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.glass(CircleShape)
                         .pressable(CircleShape, pressedScale = .86f, onClick = favorite)
                         .semantics { contentDescription = if (marked) "Quitar de favoritos" else "Guardar en favoritos" },
                     contentAlignment = Alignment.Center,
@@ -1693,8 +1798,7 @@ private fun NowPlaying(
                 verticalAlignment = Alignment.CenterVertically) {
                 IconPress("Anterior", player::seekToPrevious, 68.dp) { FigmaIcon(R.raw.nexvue_prev, null, 34.dp) }
                 IconPress(if (state.playing) "Pausar" else "Reproducir", player::togglePlay, 84.dp) {
-                    if (state.playing) FigmaIcon(R.raw.nexvue_pause, null, 46.dp)
-                    else FigmaIcon(R.raw.nexvue_play_accent, null, 48.dp, tint = Paper)
+                    PlayPauseGlyph(state.playing, 48.dp)
                 }
                 IconPress("Siguiente", player::seekToNext, 68.dp) { FigmaIcon(R.raw.nexvue_next, null, 34.dp) }
             }
@@ -1723,6 +1827,23 @@ private fun NowPlaying(
                 }
             }
         }
+    }
+}
+
+/** Reproducir ⇄ pausa: fundido cruzado breve con un leve cambio de escala, sin girar ni rebotar. */
+@Composable
+private fun PlayPauseGlyph(playing: Boolean, size: androidx.compose.ui.unit.Dp) {
+    AnimatedContent(
+        targetState = playing,
+        transitionSpec = {
+            (fadeIn(tween(160, easing = EaseOutStrong)) + scaleIn(tween(160, easing = EaseOutStrong), initialScale = .8f))
+                .togetherWith(fadeOut(tween(100)) + scaleOut(tween(100), targetScale = .8f))
+        },
+        contentAlignment = Alignment.Center,
+        label = "Reproducir o pausar",
+    ) { isPlaying ->
+        if (isPlaying) FigmaIcon(R.raw.nexvue_pause, null, size * .96f)
+        else FigmaIcon(R.raw.nexvue_play_accent, null, size, tint = Paper)
     }
 }
 

@@ -1,6 +1,9 @@
 package com.silva.nexvue
 
 import androidx.annotation.RawRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -77,6 +80,14 @@ internal val Faint = Color(0xFF8A8F8B)
 internal val OnAccent = Color(0xFF0E130B)
 internal val Active = Color(0xFF26301C)
 
+// ——— Movimiento ———
+/** Salida fuerte para entradas, salidas y respuesta a la pulsación. */
+internal val EaseOutStrong = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+/** Movimiento de un elemento que ya está en pantalla. */
+internal val EaseInOutStrong = CubicBezierEasing(0.77f, 0f, 0.175f, 1f)
+/** Curva de hoja de iOS para el reproductor que sube y baja. */
+internal val EaseDrawer = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+
 /** Tipografía de pantalla: sans en negrita con tracking negativo, como los títulos grandes de iOS. */
 internal val DisplayFont: FontFamily = FontFamily.Default
 
@@ -151,7 +162,7 @@ internal fun Modifier.pressable(
             hovered -> .07f
             else -> 0f
         },
-        tween(if (pressed) 60 else 160),
+        tween(if (pressed) 60 else 160, easing = if (pressed) EaseOutStrong else FastOutSlowInEasing),
         label = "Resaltado",
     )
     this
@@ -310,15 +321,16 @@ internal val Headline = TextStyle(fontFamily = DisplayFont, fontWeight = FontWei
 @Composable
 internal fun NexvueChip(title: String, selected: Boolean = false, onClick: () -> Unit) {
     val shape = CircleShape
+    val fill by animateColorAsState(if (selected) Accent else Color.Transparent, tween(160), label = "Chip")
+    val ink by animateColorAsState(if (selected) OnAccent else Paper, tween(160), label = "Texto del chip")
     Box(
-        Modifier.height(36.dp)
-            .then(if (selected) Modifier.clip(shape).background(Accent) else Modifier.glass(shape, .8f))
+        Modifier.height(36.dp).glass(shape, if (selected) 0f else .8f).background(fill, shape)
             .pressable(shape, pressedScale = .95f, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 15.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(title, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) OnAccent else Paper, maxLines = 1)
+            color = ink, maxLines = 1)
     }
 }
 

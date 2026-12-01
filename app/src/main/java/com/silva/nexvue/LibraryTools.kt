@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -137,7 +138,8 @@ internal fun PlaylistDetail(
             Text(if (query.isBlank()) "Añade canciones desde el menú de una pista." else "Sin resultados.", color = Muted)
         }
         items(tracks, key = Track::url) { track ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.animateItem(fadeInSpec = tween(200), placementSpec = tween(260, easing = EaseInOutStrong),
+                fadeOutSpec = tween(150)), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     TrackRow(track, { play(tracks, tracks.indexOf(track)) }, { options(track) })
                 }

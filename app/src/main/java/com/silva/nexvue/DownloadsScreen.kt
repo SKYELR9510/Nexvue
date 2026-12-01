@@ -28,6 +28,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,7 +97,8 @@ internal fun DownloadsScreen(
         if (!state.loaded) item { TrackListSkeleton(4) }
         if (state.active.isNotEmpty()) item { Subheading("En curso") }
         items(state.active, key = { "active:" + it.track.url }) { download ->
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Column(Modifier.animateItem(fadeInSpec = tween(200), placementSpec = tween(260, easing = EaseInOutStrong),
+                fadeOutSpec = tween(150)).fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(download.track.title, fontWeight = FontWeight.Medium, maxLines = 1,
@@ -104,9 +108,12 @@ internal fun DownloadsScreen(
                     TextButton(onClick = { cancel(download.track.url) }) { Text("Cancelar") }
                 }
                 val percent = download.percent
+                // Avanza a ritmo constante entre actualizaciones en vez de saltar de un porcentaje a otro.
+                val smoothPercent by animateFloatAsState((percent ?: 0) / 100f, tween(250, easing = LinearEasing),
+                    label = "Progreso de descarga")
                 if (percent == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 4.dp),
                     trackColor = Color.White.copy(alpha = .12f))
-                else LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                else LinearProgressIndicator(progress = { smoothPercent }, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                     trackColor = Color.White.copy(alpha = .12f))
             }
         }
@@ -124,7 +131,8 @@ internal fun DownloadsScreen(
         if (state.ready.isNotEmpty() && tracks.isEmpty()) item { Text("Sin resultados en Descargas.", color = Muted) }
         if (saved.isNotEmpty()) item { Subheading("Guardado en este dispositivo") }
         items(saved, key = { it.track.url }) { entry ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.animateItem(fadeInSpec = tween(200), placementSpec = tween(260, easing = EaseInOutStrong),
+                fadeOutSpec = tween(150)), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     TrackRow(entry.track, { play(tracks, tracks.indexOf(entry.track)) })
                 }
