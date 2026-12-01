@@ -61,7 +61,11 @@ class MusicViewModel : ViewModel() {
                     catalog.albums.ifEmpty { previous?.albums.orEmpty() },
                     catalog.playlists.ifEmpty { previous?.playlists.orEmpty() },
                 )
-                homeLoadedAt = SystemClock.elapsedRealtime()
+                // Si no llegó nada (sin conexión), se vuelve a intentar al regresar a Inicio
+                // en lugar de esperar 15 minutos con las estanterías vacías.
+                val loaded = home?.let { it.songs.isNotEmpty() || it.artists.isNotEmpty() ||
+                    it.albums.isNotEmpty() || it.playlists.isNotEmpty() } == true
+                homeLoadedAt = if (loaded) SystemClock.elapsedRealtime() else null
             } finally {
                 homeBusy = false
             }

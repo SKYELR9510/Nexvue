@@ -61,9 +61,10 @@ internal fun RadioSheet(seed: Track, close: () -> Unit, play: (List<Track>, Int)
             val related = response?.getOrNull().orEmpty()
             when {
                 response == null -> item {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator()
-                        Text("Buscando canciones relacionadas", color = Muted)
+                    Column {
+                        Text("Buscando canciones relacionadas…", color = Muted, fontSize = 13.sp,
+                            modifier = Modifier.padding(vertical = 6.dp))
+                        TrackListSkeleton(6)
                     }
                 }
                 response.isFailure -> item {
@@ -100,7 +101,7 @@ internal fun PlaybackDetailsCard(details: PlaybackDetails, local: Boolean, speed
     val video = details.video
     Column(
         Modifier.fillMaxWidth().padding(vertical = 12.dp)
-            .background(Raised, RoundedCornerShape(14.dp)).padding(14.dp),
+            .glass(RoundedCornerShape(14.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text("Ficha de reproducción", color = Paper)
@@ -109,7 +110,7 @@ internal fun PlaybackDetailsCard(details: PlaybackDetails, local: Boolean, speed
             audio?.bitrate?.takeIf { it > 0 }?.let { add("${it / 1000} kb/s") }
             audio?.sampleRate?.takeIf { it > 0 }?.let { add("${it / 1000f} kHz") }
         }
-        Text(if (local) "Modo sin conexión" else "Reproducción estándar", color = Lime, fontSize = 12.sp)
+        Text(if (local) "Modo sin conexión" else "Reproducción estándar", color = Accent, fontSize = 12.sp)
         Text(audioStats.ifEmpty { listOf("Datos de audio aún no disponibles") }.joinToString(" · "), color = Muted, fontSize = 13.sp)
         if (video != null && video.height > 0) {
             Text("${video.height}p · ${video.sampleMimeType?.let(::codecName) ?: "Video"}", color = Muted, fontSize = 13.sp)

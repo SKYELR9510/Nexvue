@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -38,15 +42,15 @@ internal fun EditorialSettings(
     LazyColumn(verticalArrangement = Arrangement.spacedBy(11.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                RoundControl(R.raw.nexvue_down, "Volver a biblioteca", back)
-                NexvueBrand(Modifier.padding(start = 9.dp), compact = true)
+                IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") }
+                NexvueBrand(Modifier.padding(start = 4.dp), compact = true)
             }
             SectionTitle("Ajustes")
         }
         item {
             Subheading("Descargas")
             Row(
-                Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(13.dp)).padding(13.dp),
+                Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -62,7 +66,7 @@ internal fun EditorialSettings(
         }
         item {
             Subheading("Apariencia")
-            Text("Grafito y lima · Portadas con degradado dinámico", color = Muted, fontSize = 13.sp)
+            Text("Negro profundo y lima · Vidrio esmerilado · Reproductor con portada difuminada", color = Muted, fontSize = 13.sp)
         }
     }
 }
@@ -73,16 +77,17 @@ internal fun DownloadStorageCard(state: OfflineState) {
     val total = remember(context) { runCatching { StatFs(context.filesDir.path).totalBytes }.getOrDefault(0L) }
     val bytes = state.ready.sumOf { it.bytes }
     Column(
-        Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(13.dp)).padding(13.dp),
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("Almacenamiento", fontWeight = FontWeight.SemiBold)
-            Text(fileSize(bytes), color = Lime, fontSize = 13.sp)
+            Text(fileSize(bytes), color = Accent, fontSize = 13.sp)
         }
         if (total > 0L) LinearProgressIndicator(
             progress = { (bytes.toDouble() / total).toFloat().coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth(),
+            trackColor = androidx.compose.ui.graphics.Color.White.copy(alpha = .12f),
         )
         Text("${songsLabel(state.ready.size)} disponibles sin conexión", color = Muted, fontSize = 12.sp)
     }

@@ -33,7 +33,7 @@ internal object LyricsRepository {
             .addQueryParameter("artist_name", artist)
             .build()
         val request = Request.Builder().url(url)
-            .header("User-Agent", "Nexvue v0.3.0 (https://github.com/SKYELR9510/Nexvue)")
+            .header("User-Agent", "Nexvue v0.7.0 (https://github.com/SKYELR9510/Nexvue)")
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("LRCLIB HTTP ${response.code}")

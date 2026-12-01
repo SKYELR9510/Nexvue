@@ -27,7 +27,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -51,14 +55,16 @@ internal val editorialPicks = listOf(
 
 @Composable
 internal fun EditorialTile(pick: EditorialPick, modifier: Modifier, action: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
     Box(
-        modifier.clip(RoundedCornerShape(15.dp)).background(Panel).clickable(onClick = action),
+        modifier.background(Panel, shape).pressable(shape, pressedScale = .965f, onClick = action),
     ) {
         Image(painterResource(pick.image), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.16f to Color.Transparent, 1f to Ink.copy(alpha = .96f))))
-        Text(pick.title, Modifier.align(Alignment.BottomStart).padding(11.dp),
-            fontFamily = FontFamily.Serif, fontSize = 21.sp, fontWeight = FontWeight.Bold,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            .25f to Color.Transparent, .7f to Ink.copy(alpha = .55f), 1f to Ink.copy(alpha = .92f))))
+        Text(pick.title, Modifier.align(Alignment.BottomStart).padding(12.dp),
+            fontFamily = DisplayFont, fontSize = 18.sp, lineHeight = 22.sp, letterSpacing = (-0.4).sp,
+            fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -87,19 +93,22 @@ internal fun EditorialCollectionHero(
                 IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") }
                 NexvueBrand(compact = true)
             }
-            Artwork(artwork, Modifier.size(156.dp), radius = 16)
-            Text(title, Modifier.padding(top = 9.dp), fontFamily = FontFamily.Serif, fontSize = 32.sp,
-                lineHeight = 35.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(caption, color = Muted, fontSize = 13.sp)
-            if (play != null) Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.padding(top = 11.dp)) {
-                Button(onClick = play) { Text("Reproducir") }
-                if (shuffle != null) OutlinedButton(onClick = shuffle) { Text("Aleatorio", color = Paper) }
+            Artwork(artwork, Modifier.padding(top = 4.dp).size(220.dp)
+                .shadow(24.dp, RoundedCornerShape(12.dp), ambientColor = Color.Black, spotColor = Color.Black), radius = 12)
+            Text(title, Modifier.padding(top = 16.dp, start = 12.dp, end = 12.dp), fontFamily = DisplayFont, fontSize = 24.sp,
+                lineHeight = 29.sp, letterSpacing = (-0.6).sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(caption, color = Accent, fontSize = 17.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.3).sp)
+            if (play != null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp)) {
+                HeroButton("Reproducir", Icons.Default.PlayArrow, Modifier.weight(1f), play)
+                if (shuffle != null) HeroButton("Aleatorio", Icons.Outlined.Shuffle, Modifier.weight(1f), shuffle)
             }
         }
         return
     }
-    Box(Modifier.fillMaxWidth().height(195.dp).clip(RoundedCornerShape(17.dp)).background(Panel)) {
-        Artwork(artwork, Modifier.fillMaxSize(), radius = 17)
+    Box(Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(16.dp)).background(Panel)) {
+        Artwork(artwork, Modifier.fillMaxSize(), radius = 16)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             0f to Ink.copy(alpha = .55f), .32f to Color.Transparent, 1f to Ink.copy(alpha = .97f),
         )))
@@ -113,13 +122,26 @@ internal fun EditorialCollectionHero(
             verticalAlignment = Alignment.Bottom,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(title, fontFamily = FontFamily.Serif, fontSize = 31.sp, lineHeight = 34.sp,
-                    fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(caption, color = Paper, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Eyebrow(if (kind == MusicFilter.ARTISTS) "Artista" else "Lista", Paper.copy(alpha = .8f))
+                Text(title, fontFamily = DisplayFont, fontSize = 30.sp, lineHeight = 34.sp, letterSpacing = (-0.9).sp,
+                    fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(caption, color = Paper.copy(alpha = .84f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (play != null) IconButton(onClick = play, modifier = Modifier.size(49.dp).background(Lime,CircleShape)) {
-                Icon(Icons.Default.PlayArrow, "Reproducir", tint = OnAccent)
-            }
+            if (play != null) RoundControl(R.raw.nexvue_play_accent, "Reproducir", play, 52.dp, Accent)
         }
+    }
+}
+
+/** Botón ancho translúcido con texto en acento, como los de cabecera de álbum en Apple Music. */
+@Composable
+private fun HeroButton(title: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier.height(48.dp).glass(shape).pressable(shape, pressedScale = .96f, onClick = onClick),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = Accent)
+        Text(title, Modifier.padding(start = 7.dp), color = Accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     }
 }

@@ -1,7 +1,12 @@
 package com.silva.nexvue
 
 import android.os.SystemClock
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -112,7 +117,14 @@ internal fun LyricsSheet(
                 IconButton(onClick = close) { FigmaIcon(R.raw.nexvue_close, "Cerrar letra") }
             }
             when (val result = state) {
-                LyricsState.Pending -> CircularProgressIndicator(Modifier.padding(14.dp))
+                LyricsState.Pending -> Column(
+                    Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    listOf(.86f, .64f, .78f, .52f, .70f).forEach { width ->
+                        SkeletonBlock(Modifier.fillMaxWidth(width).height(22.dp), RoundedCornerShape(7.dp))
+                    }
+                }
                 LyricsState.Missing -> Text("No encontramos una letra para esta versión.", color = Muted,
                     modifier = Modifier.padding(bottom = 24.dp))
                 LyricsState.Failure -> {
@@ -130,23 +142,40 @@ internal fun LyricsSheet(
                         Modifier.heightIn(max = 420.dp).padding(top = 12.dp), state = list,
                         contentPadding = PaddingValues(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        if (timed.isEmpty()) item { Text(result.value.plain.orEmpty(), fontFamily = FontFamily.Serif, fontSize = 19.sp, lineHeight = 29.sp) }
+                        if (timed.isEmpty()) item {
+                            Text(result.value.plain.orEmpty(), fontFamily = DisplayFont, fontSize = 20.sp, lineHeight = 29.sp,
+                                fontWeight = FontWeight.SemiBold, color = Paper.copy(alpha = .9f))
+                        }
                         else itemsIndexed(timed) { index, line ->
-                            Text(line.text, fontFamily = FontFamily.Serif,
-                                fontSize = 23.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold,
-                                color = if (index == active) Lime else Paper.copy(alpha = .72f),
+                            val current = index == active
+                            val tone by animateColorAsState(
+                                when {
+                                    current -> Paper
+                                    index < active -> Paper.copy(alpha = .38f)
+                                    else -> Paper.copy(alpha = .52f)
+                                },
+                                tween(320), label = "Verso",
+                            )
+                            val scale by animateFloatAsState(if (current) 1f else .96f, tween(320), label = "Escala del verso")
+                            Text(line.text, fontFamily = DisplayFont,
+                                fontSize = 26.sp, lineHeight = 33.sp, letterSpacing = (-0.6).sp, fontWeight = FontWeight.Bold,
+                                color = tone,
                                 modifier = Modifier.fillMaxWidth()
-                                    .background(if (index == active) Ink.copy(alpha = .52f) else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(11.dp))
-                                    .clickable { seek(line.timeMillis) }.padding(horizontal = 10.dp, vertical = 10.dp))
+                                    .graphicsLayer {
+                                        scaleX = scale; scaleY = scale
+                                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, .5f)
+                                    }
+                                    .pressable(RoundedCornerShape(10.dp), pressedScale = .98f) { seek(line.timeMillis) }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp))
                         }
                     }
                     Text("Letras de LRCLIB",
-                        color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 9.dp))
+                        color = Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 9.dp))
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.Center) {
                 RoundControl(if (playing) R.raw.nexvue_pause_accent else R.raw.nexvue_play_accent,
-                    if (playing) "Pausar" else "Reproducir", toggle, 44.dp, Lime)
+                    if (playing) "Pausar" else "Reproducir", toggle, 52.dp, Accent)
             }
         }
     }

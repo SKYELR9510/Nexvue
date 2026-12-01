@@ -95,7 +95,7 @@ internal fun PlaylistDetail(
                 IconButton(onClick = { alphabetical = !alphabetical }) {
                     Icon(Icons.AutoMirrored.Outlined.Sort,
                         if (alphabetical) "Volver al orden original" else "Ordenar por título",
-                        tint = if (alphabetical) Lime else Paper)
+                        tint = if (alphabetical) Accent else Paper)
                 }
                 androidx.compose.foundation.layout.Box {
                     IconButton(onClick = { showActions = true }) { FigmaIcon(R.raw.nexvue_more, "Opciones de lista") }

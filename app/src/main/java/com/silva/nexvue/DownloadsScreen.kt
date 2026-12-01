@@ -7,6 +7,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
@@ -62,8 +69,8 @@ internal fun DownloadsScreen(
     }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RoundControl(R.raw.nexvue_down, "Volver a biblioteca", back)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") }
                 SectionTitle("Descargas")
             }
             DownloadStorageCard(state)
@@ -73,33 +80,41 @@ internal fun DownloadsScreen(
                 placeholder = { Text("Buscar en descargas") }, singleLine = true,
                 trailingIcon = { IconButton(onClick = { alphabetical = !alphabetical }) {
                     Icon(Icons.AutoMirrored.Outlined.Sort, if (alphabetical) "Orden original" else "Ordenar por título",
-                        tint = if (alphabetical) Lime else Paper)
+                        tint = if (alphabetical) Accent else Paper)
                 } })
         }
         if (tracks.isNotEmpty()) item {
-            Button(onClick = { play(tracks, 0) }) { Text("Reproducir todo") }
+            Button(onClick = { play(tracks, 0) }, modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(12.dp)) {
+                Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp))
+                Text("Reproducir todo", Modifier.padding(start = 6.dp), fontWeight = FontWeight.SemiBold)
+            }
         }
+        if (!state.loaded) item { TrackListSkeleton(4) }
         if (state.active.isNotEmpty()) item { Subheading("En curso") }
         items(state.active, key = { "active:" + it.track.url }) { download ->
-            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(download.track.title, fontWeight = FontWeight.Medium)
-                        Text(download.percent?.let { "$it %" } ?: "Preparando descarga", color = Muted)
+                        Text(download.track.title, fontWeight = FontWeight.Medium, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(download.percent?.let { "$it %" } ?: "Preparando descarga", color = Muted, fontSize = 13.sp)
                     }
                     TextButton(onClick = { cancel(download.track.url) }) { Text("Cancelar") }
                 }
                 val percent = download.percent
-                if (percent == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                if (percent == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    trackColor = Color.White.copy(alpha = .12f))
+                else LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    trackColor = Color.White.copy(alpha = .12f))
             }
         }
-        if (state.ready.isEmpty() && state.active.isEmpty()) item {
+        if (state.loaded && state.ready.isEmpty() && state.active.isEmpty()) item {
             Column(
                 Modifier.fillMaxWidth().padding(top = 86.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(Icons.Outlined.Download, null, tint = Lime)
+                Icon(Icons.Outlined.Download, null, tint = Accent)
                 Subheading("Aún no hay descargas")
                 Text("Abre el menú de una canción y toca Descargar audio.", color = Muted)
                 Button(onClick = browse) { Text("Buscar música") }

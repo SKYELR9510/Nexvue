@@ -39,6 +39,8 @@ data class OfflineState(
     val ready: List<OfflineTrack> = emptyList(),
     val active: List<OfflineProgress> = emptyList(),
     val message: String? = null,
+    /** Falso mientras se lee el almacenamiento al iniciar; evita mostrar «sin descargas» por un instante. */
+    val loaded: Boolean = false,
 )
 
 /** Completed files are published by renaming their directory on the same filesystem. */
@@ -68,7 +70,7 @@ class OfflineDownloads(context: Context) {
                 .forEach { it.deleteRecursively() }
             folders.mapNotNull(::readTrack).sortedByDescending { directory(it.track.url).lastModified() }
         }
-        current.update { it.copy(ready = existing) }
+        current.update { it.copy(ready = existing, loaded = true) }
     }
 
     fun localAudio(url: String): File? =
