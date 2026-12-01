@@ -26,10 +26,17 @@ jobs:
           name: Nexvue-Android-prueba
           path: app/build/outputs/apk/debug/app-debug.apk
       - name: Publicar lanzamiento
-        if: startsWith(github.ref, 'refs/tags/v')
+        # Con una etiqueta v* o lanzando el workflow a mano sobre main.
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk "Nexvue-${GITHUB_REF_NAME}.apk"
-          gh release create "$GITHUB_REF_NAME" "Nexvue-${GITHUB_REF_NAME}.apk" \
-            --title "Nexvue ${GITHUB_REF_NAME#v}" --generate-notes
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          tag="v${version}"
+          cp app/build/outputs/apk/debug/app-debug.apk "Nexvue-${tag}.apk"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "Nexvue-${tag}.apk" --clobber
+          else
+            gh release create "$tag" "Nexvue-${tag}.apk" --target "$GITHUB_SHA" \
+              --title "Nexvue ${version}" --generate-notes
+          fi
