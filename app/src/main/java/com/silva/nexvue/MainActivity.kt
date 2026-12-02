@@ -194,9 +194,22 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     private var controller by mutableStateOf<MediaController?>(null)
     private var connectionFailed by mutableStateOf(false)
+    private var voiceQuery by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readVoiceQuery(intent)
+    }
+
+    private fun readVoiceQuery(intent: Intent?) {
+        if (intent?.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
+            voiceQuery = intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) readVoiceQuery(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -209,6 +222,8 @@ class MainActivity : ComponentActivity() {
                     connectionFailed,
                     (application as NexvueApplication).offline,
                     (application as NexvueApplication).sleepTimer,
+                    voiceQuery = voiceQuery,
+                    consumeVoiceQuery = { voiceQuery = null },
                 )
             }
         }
@@ -288,6 +303,8 @@ private fun Nexvue(
     connectionFailed: Boolean,
     downloads: OfflineDownloads,
     timer: SleepTimer,
+    voiceQuery: String? = null,
+    consumeVoiceQuery: () -> Unit = {},
     model: MusicViewModel = viewModel(),
 ) {
     var section by rememberSaveable { mutableStateOf(Section.HOME) }
@@ -361,6 +378,22 @@ private fun Nexvue(
         }
     }
     val play: (List<Track>, Int) -> Unit = { tracks, index -> start(tracks, index) }
+    // Búsqueda por voz: una consulta vacía («reproduce música en Nexvue») retoma la sesión personal.
+    LaunchedEffect(voiceQuery, player) {
+        val query = voiceQuery ?: return@LaunchedEffect
+        if (player == null) return@LaunchedEffect
+        consumeVoiceQuery()
+        val tracks = if (query.isBlank()) saved.sessionMix() else try {
+            com.silva.nexvue.data.MusicCatalog.search(query, MusicFilter.SONGS).items
+                .filterIsInstance<MusicResult.Song>().map { it.track }.distinctBy(Track::url).take(25)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (tracks.isEmpty()) snackbars.showSnackbar("No se encontró «$query».")
+        else start(tracks, shuffle = false)
+    }
     var collectionFromHome by rememberSaveable { mutableStateOf(false) }
     fun closeCollection() {
         model.closeCollection()
