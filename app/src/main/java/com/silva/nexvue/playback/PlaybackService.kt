@@ -18,9 +18,11 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
-import com.google.common.util.concurrent.Futures
-import com.google.common.util.concurrent.ListenableFuture
+import androidx.media3.session.MediaLibraryService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import com.silva.nexvue.MainActivity
 import com.silva.nexvue.NexvueApplication
 import org.schabi.newpipe.extractor.ServiceList
@@ -29,9 +31,10 @@ import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.io.IOException
 
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
     private lateinit var player: ExoPlayer
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val sleepTimer get() = (application as NexvueApplication).sleepTimer
     private val streams = LruCache<String, Pair<Long, StreamInfo>>(16)
 
@@ -74,23 +77,16 @@ class PlaybackService : MediaSessionService() {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        session = MediaSession.Builder(this, player)
+        // MediaLibrarySession expone el catálogo a Android Auto, al asistente y a otros navegadores de medios.
+        session = MediaLibrarySession.Builder(this, player, CarLibrary(application as NexvueApplication, scope))
             .setSessionActivity(openApp)
-            .setCallback(object : MediaSession.Callback {
-                override fun onAddMediaItems(
-                    mediaSession: MediaSession,
-                    controller: MediaSession.ControllerInfo,
-                    mediaItems: MutableList<MediaItem>,
-                ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(
-                    mediaItems.mapNotNull { item -> item.track()?.mediaItem(item.isVideo(), item.isOffline()) }.toMutableList(),
-                )
-            })
             .build()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onDestroy() {
+        scope.cancel()
         sleepTimer.detach()
         session?.release()
         session = null

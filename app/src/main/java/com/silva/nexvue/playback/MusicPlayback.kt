@@ -10,15 +10,25 @@ private const val SCHEME = "nexvue"
 private const val TRACK_URL = "url"
 private const val VIDEO = "video"
 private const val OFFLINE = "offline"
+private const val FROM = "from"
 
-fun Track.mediaItem(video: Boolean = false, offlineOnly: Boolean = false): MediaItem {
-    val uri = Uri.Builder().scheme(SCHEME).authority("track")
+fun Track.mediaItem(video: Boolean = false, offlineOnly: Boolean = false, from: String? = null): MediaItem {
+    val builder = Uri.Builder().scheme(SCHEME).authority("track")
         .appendQueryParameter(TRACK_URL, url).appendQueryParameter(VIDEO, video.toString())
-        .appendQueryParameter(OFFLINE, offlineOnly.toString()).build()
+        .appendQueryParameter(OFFLINE, offlineOnly.toString())
+    // Carpeta de Android Auto desde la que se eligió: permite poner en cola el resto de la carpeta.
+    if (from != null) builder.appendQueryParameter(FROM, from)
+    val uri = builder.build()
     val metadata = MediaMetadata.Builder().setTitle(title).setArtist(artist)
-        .setArtworkUri(artwork?.let(Uri::parse)).build()
+        .setArtworkUri(artwork?.let(Uri::parse))
+        .setIsBrowsable(false).setIsPlayable(true)
+        .setMediaType(if (video) MediaMetadata.MEDIA_TYPE_VIDEO else MediaMetadata.MEDIA_TYPE_MUSIC)
+        .build()
     return MediaItem.Builder().setMediaId(uri.toString()).setUri(uri).setMediaMetadata(metadata).build()
 }
+
+/** Carpeta de origen guardada en el identificador, o null. */
+fun MediaItem.sourceFolder(): String? = Uri.parse(mediaId).takeIf { it.isHierarchical }?.getQueryParameter(FROM)
 
 fun MediaItem.track(): Track? {
     val uri = Uri.parse(mediaId)
