@@ -3,6 +3,8 @@ package com.silva.nexvue
 import android.app.Application
 import com.silva.nexvue.playback.SleepTimer
 import com.silva.nexvue.data.DownloaderImpl
+import com.silva.nexvue.data.AppUpdater
+import com.silva.nexvue.data.AutoBackup
 import com.silva.nexvue.data.MusicArtwork
 import com.silva.nexvue.data.MusicLibrary
 import com.silva.nexvue.data.OfflineDownloads
@@ -19,6 +21,12 @@ class NexvueApplication : Application() {
     lateinit var offline: OfflineDownloads
         private set
 
+    lateinit var backup: AutoBackup
+        private set
+
+    lateinit var updater: AppUpdater
+        private set
+
     override fun onCreate() {
         super.onCreate()
         val locale = Locale.getDefault()
@@ -30,6 +38,8 @@ class NexvueApplication : Application() {
         )
         MusicArtwork.init(this)
         library = MusicLibrary(this)
+        backup = AutoBackup(this, library).also(AutoBackup::start)
+        updater = AppUpdater(this)
         offline = OfflineDownloads(this)
     }
 }

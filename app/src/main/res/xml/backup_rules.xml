@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copia de Google (Android 8–11): biblioteca y ajustes, sin las canciones descargadas. -->
+<full-backup-content>
+    <include domain="sharedpref" path="." />
+    <exclude domain="sharedpref" path="auto_backup.xml" />
+    <exclude domain="file" path="offline" />
+</full-backup-content>

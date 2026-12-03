@@ -183,6 +183,7 @@ import com.silva.nexvue.data.MusicLibrary
 import com.silva.nexvue.data.MusicResult
 import com.silva.nexvue.data.OfflineDownloads
 import com.silva.nexvue.data.Track
+import com.silva.nexvue.data.UpdateState
 import com.silva.nexvue.data.artworkCandidates
 import com.silva.nexvue.data.MusicArtwork
 import com.silva.nexvue.data.shownArtist
@@ -326,6 +327,18 @@ private fun Nexvue(
     var radioTrack by remember { mutableStateOf<Track?>(null) }
     val offline by downloads.state.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
+    // Al abrir: si hay una versión nueva, ofrécela sin obligar a salir de la app.
+    LaunchedEffect(Unit) {
+        val updater = (context.applicationContext as NexvueApplication).updater
+        val update = updater.check() as? UpdateState.Available ?: return@LaunchedEffect
+        val choice = snackbars.showSnackbar("Nexvue ${update.version} está disponible", actionLabel = "Actualizar",
+            duration = SnackbarDuration.Long)
+        if (choice == SnackbarResult.ActionPerformed) {
+            section = Section.SETTINGS
+            updater.download(update)
+            (updater.state.value as? UpdateState.Ready)?.let { updater.install(context, it) }
+        }
+    }
     LaunchedEffect(offline.message) {
         offline.message?.let {
             snackbars.showSnackbar(it)

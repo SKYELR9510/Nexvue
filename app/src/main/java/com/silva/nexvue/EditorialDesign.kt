@@ -134,7 +134,7 @@ internal fun EditorialCollectionHero(
 
 /** Botón ancho translúcido con texto en acento, como los de cabecera de álbum en Apple Music. */
 @Composable
-private fun HeroButton(title: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+internal fun HeroButton(title: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Row(
         modifier.height(48.dp).glass(shape).pressable(shape, pressedScale = .96f, onClick = onClick),

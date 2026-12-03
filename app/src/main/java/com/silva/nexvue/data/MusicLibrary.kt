@@ -20,6 +20,19 @@ class MusicLibrary(context: Context) {
     private val current = MutableStateFlow(restore())
     val state = current.asStateFlow()
 
+    /** Se llama tras cada cambio con el JSON completo: alimenta la copia automática fuera de la app. */
+    @Volatile var onChange: ((String) -> Unit)? = null
+
+    /** Copia completa de la biblioteca en JSON. */
+    fun export(): String = encodeLibrary(current.value)
+
+    /** Mezcla una copia con lo que ya hay, sin borrar nada. Devuelve false si el archivo no es válido. */
+    fun import(text: String): Boolean {
+        val incoming = decodeLibrary(text) ?: return false
+        change { mergeLibraries(it, incoming) }
+        return true
+    }
+
     fun record(track: Track) = change { library ->
         library.copy(recent = (listOf(track) + library.recent.filterNot { it.url == track.url }).take(60))
     }
@@ -92,43 +105,70 @@ class MusicLibrary(context: Context) {
     private inline fun change(transform: (LibraryState) -> LibraryState) {
         val next = transform(current.value)
         current.value = next
-        val playlists = JSONArray()
-        next.playlists.forEach {
-            playlists.put(JSONObject().put("name", it.name).put("tracks", encode(it.tracks)).put("pinned", it.pinned))
-        }
-        val json = JSONObject()
-            .put("favorites", encode(next.favorites))
-            .put("recent", encode(next.recent))
-            .put("playlists", playlists)
-            .put("searches", JSONArray(next.searches))
-        preferences.edit().putString("state", json.toString()).apply()
+        val json = encodeLibrary(next)
+        preferences.edit().putString("state", json).apply()
+        onChange?.invoke(json)
     }
 
-    private fun restore(): LibraryState {
-        val json = runCatching { JSONObject(preferences.getString("state", "{}") ?: "{}") }
-            .getOrDefault(JSONObject())
-        val playlists = json.optJSONArray("playlists")
-        val searches = json.optJSONArray("searches")
-        return LibraryState(
-            searches = List(searches?.length() ?: 0) { searches?.optString(it).orEmpty() }.filter { it.isNotBlank() },
-            favorites = decode(json.optJSONArray("favorites")),
-            recent = decode(json.optJSONArray("recent")),
-            playlists = List(playlists?.length() ?: 0) { index -> playlists?.optJSONObject(index) }
-                .mapNotNull { list ->
-                    val name = list?.optString("name").orEmpty()
-                    if (name.isBlank()) null else LocalPlaylist(name, decode(list?.optJSONArray("tracks")), list?.optBoolean("pinned") == true)
-                },
-        )
-    }
+    private fun restore(): LibraryState = decodeLibrary(preferences.getString("state", "{}") ?: "{}") ?: LibraryState()
+}
 
-    private fun encode(tracks: List<Track>) = JSONArray().apply {
+internal fun encodeLibrary(state: LibraryState): String {
+    val playlists = JSONArray()
+    state.playlists.forEach {
+        playlists.put(JSONObject().put("name", it.name).put("tracks", encode(it.tracks)).put("pinned", it.pinned))
+    }
+    return JSONObject()
+        .put("app", "Nexvue")
+        .put("format", 1)
+        .put("favorites", encode(state.favorites))
+        .put("recent", encode(state.recent))
+        .put("playlists", playlists)
+        .put("searches", JSONArray(state.searches))
+        .toString()
+}
+
+/** null si el texto no es una copia de Nexvue. */
+internal fun decodeLibrary(text: String): LibraryState? {
+    val json = runCatching { JSONObject(text) }.getOrNull() ?: return null
+    if (listOf("favorites", "recent", "playlists", "searches").none(json::has)) return if (json.length() == 0) LibraryState() else null
+    val playlists = json.optJSONArray("playlists")
+    val searches = json.optJSONArray("searches")
+    return LibraryState(
+        searches = List(searches?.length() ?: 0) { searches?.optString(it).orEmpty() }.filter { it.isNotBlank() },
+        favorites = decode(json.optJSONArray("favorites")),
+        recent = decode(json.optJSONArray("recent")),
+        playlists = List(playlists?.length() ?: 0) { index -> playlists?.optJSONObject(index) }
+            .mapNotNull { list ->
+                val name = list?.optString("name").orEmpty()
+                if (name.isBlank()) null else LocalPlaylist(name, decode(list?.optJSONArray("tracks")), list?.optBoolean("pinned") == true)
+            },
+    )
+}
+
+/** Une dos bibliotecas sin perder nada: lo actual va primero y se agregan los elementos que falten. */
+internal fun mergeLibraries(current: LibraryState, incoming: LibraryState): LibraryState {
+    fun tracks(a: List<Track>, b: List<Track>) = (a + b).distinctBy(Track::url)
+    val playlists = current.playlists.map { list ->
+        val other = incoming.playlists.firstOrNull { it.name.equals(list.name, ignoreCase = true) }
+        if (other == null) list else list.copy(tracks = tracks(list.tracks, other.tracks), pinned = list.pinned || other.pinned)
+    } + incoming.playlists.filter { list -> current.playlists.none { it.name.equals(list.name, ignoreCase = true) } }
+    return LibraryState(
+        favorites = tracks(current.favorites, incoming.favorites),
+        recent = tracks(current.recent, incoming.recent).take(60),
+        playlists = playlists,
+        searches = (current.searches + incoming.searches).distinctBy { it.lowercase() }.take(12),
+    )
+}
+
+private fun encode(tracks: List<Track>) = JSONArray().apply {
         tracks.forEach {
             put(JSONObject().put("url", it.url).put("title", it.title)
                 .put("artist", it.artist).put("artwork", it.artwork))
         }
     }
 
-    private fun decode(array: JSONArray?): List<Track> =
+private fun decode(array: JSONArray?): List<Track> =
         List(array?.length() ?: 0) { index -> array?.optJSONObject(index) }.mapNotNull {
             val url = it?.optString("url").orEmpty()
             if (url.isBlank() || it == null) null else Track(

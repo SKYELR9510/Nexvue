@@ -12,13 +12,27 @@ android {
         applicationId = "com.silva.nexvue"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.8.4"
+        versionCode = 20
+        versionName = "0.9.0"
         manifestPlaceholders["nexvueLabel"] = "Nexvue"
+    }
+
+    // Clave de firma fija (secretos del repositorio en GitHub). Con la misma clave, cada versión nueva
+    // se instala encima de la anterior y conserva los datos; sin ella Android exige desinstalar.
+    val keystoreFile = providers.environmentVariable("NEXVUE_KEYSTORE_FILE").orNull
+    val keystorePassword = providers.environmentVariable("NEXVUE_KEYSTORE_PASSWORD").orNull
+    signingConfigs {
+        if (keystoreFile != null && keystorePassword != null) create("nexvue") {
+            storeFile = file(keystoreFile)
+            storePassword = keystorePassword
+            keyAlias = "nexvue"
+            keyPassword = keystorePassword
+        }
     }
 
     buildTypes {
         debug {
+            signingConfigs.findByName("nexvue")?.let { signingConfig = it }
             if (providers.gradleProperty("nexvueEditorialReview").orNull == "true") {
                 applicationIdSuffix = ".editorial"
                 manifestPlaceholders["nexvueLabel"] = "Nexvue Diseño"
@@ -59,6 +73,7 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

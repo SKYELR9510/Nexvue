@@ -65,6 +65,16 @@ internal fun EditorialSettings(
             DownloadStorageCard(state)
         }
         item {
+            val app = LocalContext.current.applicationContext as NexvueApplication
+            Subheading("Actualizaciones")
+            UpdatesCard(app.updater)
+        }
+        item {
+            val app = LocalContext.current.applicationContext as NexvueApplication
+            Subheading("Tus datos")
+            YourDataCard(app.library, app.backup)
+        }
+        item {
             Subheading("Apariencia")
             Text("Negro profundo y lima · Vidrio esmerilado · Reproductor con portada difuminada", color = Muted, fontSize = 13.sp)
         }

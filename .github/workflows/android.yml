@@ -20,7 +20,17 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Clave de firma
+        env:
+          NEXVUE_KEYSTORE: ${{ secrets.NEXVUE_KEYSTORE }}
+        run: |
+          if [ -n "$NEXVUE_KEYSTORE" ]; then
+            printf '%s' "$NEXVUE_KEYSTORE" | base64 -d > "$RUNNER_TEMP/nexvue.jks"
+            echo "NEXVUE_KEYSTORE_FILE=$RUNNER_TEMP/nexvue.jks" >> "$GITHUB_ENV"
+          fi
       - run: ./gradlew testDebugUnitTest lintDebug assembleDebug
+        env:
+          NEXVUE_KEYSTORE_PASSWORD: ${{ secrets.NEXVUE_KEYSTORE_PASSWORD }}
       - uses: actions/upload-artifact@v4
         with:
           name: Nexvue-Android-prueba
@@ -31,6 +41,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ -z "$NEXVUE_KEYSTORE_FILE" ]; then
+            echo "::error::Falta el secreto NEXVUE_KEYSTORE: sin la clave fija, la versión no podría instalarse encima de la anterior."
+            exit 1
+          fi
           version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
           tag="v${version}"
           cp app/build/outputs/apk/debug/app-debug.apk "Nexvue-${tag}.apk"
