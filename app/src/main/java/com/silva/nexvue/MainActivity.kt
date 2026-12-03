@@ -1791,7 +1791,7 @@ private fun NowPlaying(
                         label = "Portada en pausa",
                     )
                     val lift by animateDpAsState(if (state.playing) 30.dp else 12.dp, tween(420), label = "Sombra de portada")
-                    // Deslizar la portada: a la derecha avanza, a la izquierda retrocede. Sigue al dedo 1:1.
+                    // Deslizar la portada: a la izquierda avanza, a la derecha retrocede. Sigue al dedo 1:1.
                     val swipe = remember { Animatable(0f) }
                     val swipeScope = rememberCoroutineScope()
                     val haptics = LocalHapticFeedback.current
@@ -1805,11 +1805,11 @@ private fun NowPlaying(
                                 Orientation.Horizontal,
                                 onDragStopped = { velocity ->
                                     val offset = swipe.value
-                                    val forward = offset > 0
+                                    val forward = offset < 0
                                     val canMove = if (forward) player.hasNextMediaItem() else true
                                     if (canMove && (kotlin.math.abs(offset) > commitAt || kotlin.math.abs(velocity) > 1600f && velocity * offset > 0)) {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        val side = if (forward) 1f else -1f
+                                        val side = if (forward) -1f else 1f
                                         swipe.animateTo(side * travel, tween(170, easing = EaseOutStrong), initialVelocity = velocity)
                                         if (forward) player.seekToNextMediaItem()
                                         else if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem() else player.seekTo(0)
