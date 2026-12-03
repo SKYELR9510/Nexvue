@@ -11,7 +11,8 @@ import okhttp3.Request
 import org.json.JSONArray
 
 internal data class LyricLine(val timeMillis: Long, val text: String)
-internal data class Lyrics(val plain: String?, val timed: List<LyricLine>)
+/** [source]: de dónde viene la letra (p. ej. «Fuente: Musixmatch»), si se conoce. */
+internal data class Lyrics(val plain: String?, val timed: List<LyricLine>, val source: String? = null)
 
 /** Un resultado de LRCLIB, ya leído del JSON. */
 internal data class LyricsCandidate(
@@ -34,6 +35,8 @@ internal fun lyricsTitleKey(title: String): String =
  * parecida (±8 s) con letra sincronizada; si la versión dura distinto (video con intro, remasterización),
  * usa la más cercana, pero solo como texto, porque los tiempos no coincidirían.
  */
+internal const val LRCLIB_SOURCE = "Fuente: LRCLIB"
+
 internal fun pickLyrics(candidates: List<LyricsCandidate>, title: String, artist: String, durationMs: Long): Lyrics? {
     val titleKey = lyricsTitleKey(title)
     val artists = artistNames(artist).map { it.replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim() }
@@ -51,17 +54,18 @@ internal fun pickLyrics(candidates: List<LyricsCandidate>, title: String, artist
     if (chosen != null) {
         val timed = parseTimed(chosen.synced.orEmpty())
         val plain = chosen.plain?.takeIf(String::isNotBlank)
-        return if (timed.isEmpty() && plain == null) null else Lyrics(plain, timed)
+        return if (timed.isEmpty() && plain == null) null else Lyrics(plain, timed, LRCLIB_SOURCE)
     }
     val nearest = same.minBy(::gap)
     val plain = nearest.plain?.takeIf(String::isNotBlank)
         ?: parseTimed(nearest.synced.orEmpty()).joinToString("\n") { it.text }.takeIf(String::isNotBlank)
-    return plain?.let { Lyrics(it, emptyList()) }
+    return plain?.let { Lyrics(it, emptyList(), LRCLIB_SOURCE) }
 }
 
 internal object LyricsRepository {
     private val client = OkHttpClient.Builder().callTimeout(12, java.util.concurrent.TimeUnit.SECONDS).build()
     private val cache = LruCache<String, Lyrics>(24)
+    private val youtubeMusic = YouTubeMusicLyrics(client)
 
     suspend fun lookup(track: Track, durationMs: Long): Lyrics? = withContext(Dispatchers.IO) {
         val key = "${track.url}:${durationMs / 1000}"
@@ -69,6 +73,17 @@ internal object LyricsRepository {
         // Título legible: sin «Artista - » delante ni etiquetas como (Video Oficial).
         val title = track.shownTitle.trim()
         val artist = track.shownArtist.trim()
+        // 1. YouTube Music: la letra exacta de este video. 2. Si no la tiene, LRCLIB por título y artista.
+        val official = videoId(track.url)?.let { id ->
+            try {
+                youtubeMusic.lookup(id)
+            } catch (_: IOException) {
+                null
+            } catch (_: org.json.JSONException) {
+                null
+            }
+        }
+        if (official != null) return@withContext official.also { cache.put(key, it) }
         if (title.isEmpty()) return@withContext null
         val strict = if (artist.isEmpty()) emptyList() else search {
             addQueryParameter("track_name", title.replace(featuring, ""))

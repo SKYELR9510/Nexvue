@@ -170,8 +170,9 @@ internal fun LyricsSheet(
                                     .padding(horizontal = 8.dp, vertical = 8.dp))
                         }
                     }
-                    Text("Letras de LRCLIB",
-                        color = Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 9.dp))
+                    result.value.source?.let {
+                        Text(it, color = Faint, fontSize = 12.sp, modifier = Modifier.padding(top = 9.dp))
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.Center) {
