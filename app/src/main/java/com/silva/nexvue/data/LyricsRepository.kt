@@ -2,10 +2,9 @@ package com.silva.nexvue.data
 
 import android.util.LruCache
 import java.io.IOException
-import java.text.Normalizer
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -14,54 +13,92 @@ import org.json.JSONArray
 internal data class LyricLine(val timeMillis: Long, val text: String)
 internal data class Lyrics(val plain: String?, val timed: List<LyricLine>)
 
+/** Un resultado de LRCLIB, ya leído del JSON. */
+internal data class LyricsCandidate(
+    val trackName: String,
+    val artistName: String,
+    val durationSec: Double,
+    val instrumental: Boolean,
+    val synced: String?,
+    val plain: String?,
+)
+
+private val featuring = Regex("""\s*[\[(](?:feat|ft|with|con)\.?\s[^\])]*[\])]|\s+(?:feat|ft)\.?\s.*$""", RegexOption.IGNORE_CASE)
+
+/** Clave de comparación de títulos: sin colaboraciones, acentos ni signos. */
+internal fun lyricsTitleKey(title: String): String =
+    title.replace(featuring, "").let(::fold).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+/**
+ * Elige la letra de la misma canción: mismo título y algún artista en común. Prefiere la duración
+ * parecida (±8 s) con letra sincronizada; si la versión dura distinto (video con intro, remasterización),
+ * usa la más cercana, pero solo como texto, porque los tiempos no coincidirían.
+ */
+internal fun pickLyrics(candidates: List<LyricsCandidate>, title: String, artist: String, durationMs: Long): Lyrics? {
+    val titleKey = lyricsTitleKey(title)
+    val artists = artistNames(artist).map { it.replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim() }
+    if (titleKey.isEmpty()) return null
+    val same = candidates.filter { candidate ->
+        !candidate.instrumental && lyricsTitleKey(candidate.trackName) == titleKey &&
+            (artists.isEmpty() || artistNames(candidate.artistName).map { it.replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim() }
+                .any { name -> artists.any { it == name || (it.length >= 3 && (it in name || name in it)) } })
+    }
+    if (same.isEmpty()) return null
+    val seconds = durationMs / 1000.0
+    fun gap(candidate: LyricsCandidate) = if (durationMs <= 0) 0.0 else kotlin.math.abs(candidate.durationSec - seconds)
+    val close = same.filter { gap(it) <= 8 }
+    val chosen = close.firstOrNull { !it.synced.isNullOrBlank() } ?: close.firstOrNull()
+    if (chosen != null) {
+        val timed = parseTimed(chosen.synced.orEmpty())
+        val plain = chosen.plain?.takeIf(String::isNotBlank)
+        return if (timed.isEmpty() && plain == null) null else Lyrics(plain, timed)
+    }
+    val nearest = same.minBy(::gap)
+    val plain = nearest.plain?.takeIf(String::isNotBlank)
+        ?: parseTimed(nearest.synced.orEmpty()).joinToString("\n") { it.text }.takeIf(String::isNotBlank)
+    return plain?.let { Lyrics(it, emptyList()) }
+}
+
 internal object LyricsRepository {
     private val client = OkHttpClient.Builder().callTimeout(12, java.util.concurrent.TimeUnit.SECONDS).build()
     private val cache = LruCache<String, Lyrics>(24)
-    private val searchableSuffix = Regex("""\s*[-–]\s*Topic$""", RegexOption.IGNORE_CASE)
-    private val videoLabel = Regex("""\s*[\[(](?:official\s+(?:music\s+)?video|official audio|video oficial|audio oficial|lyric video)[\])]\s*$""", RegexOption.IGNORE_CASE)
 
     suspend fun lookup(track: Track, durationMs: Long): Lyrics? = withContext(Dispatchers.IO) {
         val key = "${track.url}:${durationMs / 1000}"
         cache.get(key)?.let { return@withContext it }
-        val title = track.title.replace(videoLabel, "").trim()
-        val artist = track.artist.replace(searchableSuffix, "").trim()
-        if (title.isEmpty() || artist.isEmpty()) return@withContext null
-        val titleKey = normalized(title)
-        val artistKey = normalized(artist)
-        val url = "https://lrclib.net/api/search".toHttpUrl().newBuilder()
-            .addQueryParameter("track_name", title)
-            .addQueryParameter("artist_name", artist)
-            .build()
+        // Título legible: sin «Artista - » delante ni etiquetas como (Video Oficial).
+        val title = track.shownTitle.trim()
+        val artist = track.shownArtist.trim()
+        if (title.isEmpty()) return@withContext null
+        val strict = if (artist.isEmpty()) emptyList() else search {
+            addQueryParameter("track_name", title.replace(featuring, ""))
+            addQueryParameter("artist_name", artist)
+        }
+        val found = pickLyrics(strict, title, artist, durationMs)
+            ?: pickLyrics(search { addQueryParameter("q", "${title.replace(featuring, "")} $artist".trim()) }, title, artist, durationMs)
+        found?.also { cache.put(key, it) }
+    }
+
+    private fun search(query: HttpUrl.Builder.() -> Unit): List<LyricsCandidate> {
+        val url = "https://lrclib.net/api/search".toHttpUrl().newBuilder().apply(query).build()
         val request = Request.Builder().url(url)
-            .header("User-Agent", "Nexvue v0.7.0 (https://github.com/SKYELR9510/Nexvue)")
+            .header("User-Agent", "Nexvue (https://github.com/SKYELR9510/Nexvue)")
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("LRCLIB HTTP ${response.code}")
-            val body = response.body ?: throw IOException("Respuesta vacía")
-            val results = JSONArray(body.string())
-            val matches = (0 until results.length()).mapNotNull(results::optJSONObject).filter {
-                !it.optBoolean("instrumental") &&
-                    normalized(it.optString("trackName")) == titleKey &&
-                    artistMatches(it.optString("artistName"), artistKey) &&
-                    (durationMs <= 0 || kotlin.math.abs(it.optDouble("duration", 0.0) - durationMs / 1000.0) <= 8)
+            val results = JSONArray(response.body?.string() ?: throw IOException("Respuesta vacía"))
+            return (0 until results.length()).mapNotNull(results::optJSONObject).map {
+                LyricsCandidate(
+                    trackName = it.optString("trackName"),
+                    artistName = it.optString("artistName"),
+                    durationSec = it.optDouble("duration", 0.0),
+                    instrumental = it.optBoolean("instrumental"),
+                    synced = if (it.isNull("syncedLyrics")) null else it.optString("syncedLyrics"),
+                    plain = if (it.isNull("plainLyrics")) null else it.optString("plainLyrics"),
+                )
             }
-            val match = matches.firstOrNull { !it.isNull("syncedLyrics") } ?: matches.firstOrNull()
-                ?: return@withContext null
-            val timed = parseTimed(match.optString("syncedLyrics", ""))
-            val plain = match.optString("plainLyrics", "").takeIf { !match.isNull("plainLyrics") && it.isNotBlank() }
-            if (timed.isEmpty() && plain == null) return@withContext null
-            Lyrics(plain, timed).also { cache.put(key, it) }
         }
     }
-
-    private fun artistMatches(candidate: String, artist: String): Boolean =
-        normalized(candidate) == artist ||
-            candidate.split(',', '/').map(::normalized).all { it == artist }
-
-    private fun normalized(value: String): String =
-        Normalizer.normalize(value, Normalizer.Form.NFD)
-            .lowercase(Locale.ROOT).replace(Regex("\\p{M}"), "")
-            .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 }
 
 private val timestamp = Regex("""\[(\d+):(\d{2})(?:[.:](\d{1,3}))?\]""")
