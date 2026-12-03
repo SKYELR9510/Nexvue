@@ -1555,7 +1555,9 @@ private fun TrackText(track: Track, modifier: Modifier = Modifier) {
 /** Carátula de YouTube Music para la canción; null mientras todavía se busca. */
 @Composable
 internal fun rememberTrackArt(track: Track?): String? {
+    // produceState conserva el valor anterior al cambiar de canción: hay que reemplazarlo siempre.
     val art by produceState(track?.let(MusicArtwork::known), track?.url) {
+        value = track?.let(MusicArtwork::known)
         if (value == null && track != null) value = MusicArtwork.resolve(track)
     }
     return art
