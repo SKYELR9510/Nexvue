@@ -208,12 +208,16 @@ class OfflineDownloads(context: Context) {
     }
 
     private suspend fun cacheArtwork(track: Track, destination: File) {
-        val url = track.artwork ?: return
-        if (!url.startsWith("https://")) return
+        for (url in artworkCandidates(track.artwork)) {
+            if (url.startsWith("https://") && cacheArtwork(track, url, destination)) return
+        }
+    }
+
+    private suspend fun cacheArtwork(track: Track, url: String, destination: File): Boolean {
         try {
             useRequest(track.url, Request.Builder().url(url).build()) { response ->
-                val body = response.body ?: return
-                if (!response.isSuccessful || body.contentType()?.type != "image") return
+                val body = response.body ?: return false
+                if (!response.isSuccessful || body.contentType()?.type != "image") return false
                 body.byteStream().use { input ->
                     val bytes = ByteArray(2 * 1024 * 1024 + 1)
                     var total = 0
@@ -233,6 +237,7 @@ class OfflineDownloads(context: Context) {
         } catch (_: IllegalArgumentException) {
             destination.delete()
         }
+        return destination.isFile && destination.length() > 0
     }
 
     private fun directory(url: String): File {

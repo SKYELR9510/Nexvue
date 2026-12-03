@@ -140,6 +140,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -181,6 +182,7 @@ import com.silva.nexvue.data.MusicLibrary
 import com.silva.nexvue.data.MusicResult
 import com.silva.nexvue.data.OfflineDownloads
 import com.silva.nexvue.data.Track
+import com.silva.nexvue.data.artworkCandidates
 import com.silva.nexvue.data.shownArtist
 import com.silva.nexvue.data.shownTitle
 import com.silva.nexvue.data.sessionMix
@@ -1555,8 +1557,12 @@ internal fun Artwork(url: String?, modifier: Modifier, radius: Int = 12) {
     val context = LocalContext.current
     val shape = RoundedCornerShape(radius.dp)
     var status by remember(url) { mutableStateOf(if (url.isNullOrBlank()) ArtStatus.EMPTY else ArtStatus.LOADING) }
-    val request = remember(context, url) {
-        if (url.isNullOrBlank()) null else ImageRequest.Builder(context).data(url).crossfade(260).build()
+    // Prueba primero la versión en alta resolución; si no existe para ese video, pasa a la siguiente.
+    val candidates = remember(url) { artworkCandidates(url) }
+    var attempt by remember(url) { mutableIntStateOf(0) }
+    val source = candidates.getOrNull(attempt)
+    val request = remember(context, source) {
+        if (source == null) null else ImageRequest.Builder(context).data(source).crossfade(260).build()
     }
     Box(modifier.clip(shape).background(Panel), contentAlignment = Alignment.Center) {
         when (status) {
@@ -1572,7 +1578,8 @@ internal fun Artwork(url: String?, modifier: Modifier, radius: Int = 12) {
             onState = { state ->
                 status = when (state) {
                     is AsyncImagePainter.State.Success -> ArtStatus.READY
-                    is AsyncImagePainter.State.Error -> ArtStatus.FAILED
+                    is AsyncImagePainter.State.Error ->
+                        if (attempt < candidates.lastIndex) { attempt++; ArtStatus.LOADING } else ArtStatus.FAILED
                     else -> ArtStatus.LOADING
                 }
             },

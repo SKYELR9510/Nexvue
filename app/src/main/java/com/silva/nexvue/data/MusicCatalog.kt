@@ -86,8 +86,8 @@ object MusicCatalog {
 
     private fun result(item: org.schabi.newpipe.extractor.InfoItem): MusicResult? = when (item) {
         is StreamInfoItem -> MusicResult.Song(track(item))
-        is PlaylistInfoItem -> MusicResult.Collection(item.name, item.url, artist = false, artwork = item.thumbnails.lastOrNull()?.url)
-        is ChannelInfoItem -> MusicResult.Collection(item.name, item.url, artist = true, artwork = item.thumbnails.lastOrNull()?.url)
+        is PlaylistInfoItem -> MusicResult.Collection(item.name, item.url, artist = false, artwork = item.thumbnails.sortedBy { it.width.coerceAtLeast(0).toLong() * it.height.coerceAtLeast(0) }.lastOrNull()?.url)
+        is ChannelInfoItem -> MusicResult.Collection(item.name, item.url, artist = true, artwork = item.thumbnails.sortedBy { it.width.coerceAtLeast(0).toLong() * it.height.coerceAtLeast(0) }.lastOrNull()?.url)
         else -> null
     }
 
@@ -95,6 +95,6 @@ object MusicCatalog {
         url = item.url,
         title = item.name,
         artist = item.uploaderName.orEmpty(),
-        artwork = item.thumbnails.lastOrNull()?.url,
+        artwork = item.thumbnails.sortedBy { it.width.coerceAtLeast(0).toLong() * it.height.coerceAtLeast(0) }.lastOrNull()?.url,
     )
 }
