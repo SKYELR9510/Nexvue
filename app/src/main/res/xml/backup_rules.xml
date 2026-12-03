@@ -3,5 +3,4 @@
 <full-backup-content>
     <include domain="sharedpref" path="." />
     <exclude domain="sharedpref" path="auto_backup.xml" />
-    <exclude domain="file" path="offline" />
 </full-backup-content>
