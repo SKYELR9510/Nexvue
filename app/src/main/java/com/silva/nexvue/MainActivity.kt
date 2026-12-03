@@ -27,6 +27,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -34,6 +35,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlin.math.roundToInt
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
@@ -138,6 +141,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -177,6 +181,8 @@ import com.silva.nexvue.data.MusicLibrary
 import com.silva.nexvue.data.MusicResult
 import com.silva.nexvue.data.OfflineDownloads
 import com.silva.nexvue.data.Track
+import com.silva.nexvue.data.shownArtist
+import com.silva.nexvue.data.shownTitle
 import com.silva.nexvue.data.sessionMix
 import com.silva.nexvue.playback.PlaybackService
 import com.silva.nexvue.playback.SleepTimer
@@ -784,7 +790,7 @@ private fun Home(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     gridItemsIndexed(recent, key = { _, track -> "again:" + track.url }) { index, track ->
-                        ShelfTile(track.title, track.artist, track.artwork, Modifier.width(136.dp),
+                        ShelfTile(track.shownTitle, track.shownArtist, track.artwork, Modifier.width(136.dp),
                             options = { options(track) }) { play(recent, index) }
                     }
                 }
@@ -963,8 +969,8 @@ private fun ShelfTile(
                 contentAlignment = Alignment.Center,
             ) { FigmaIcon(R.raw.nexvue_more, "Opciones de la canción", 16.dp) }
         }
-        Text(title, Modifier.padding(top = 6.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-0.2).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.padding(top = 6.dp), fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.2).sp, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (subtitle.isNotBlank()) Text(subtitle, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -977,7 +983,7 @@ private val mixTones = listOf(
 @Composable
 private fun MixTile(seed: Track, index: Int, open: () -> Unit) {
     val tone = mixTones[index % mixTones.size]
-    val artist = seed.artist.removeSuffix(" - Topic").trim()
+    val artist = seed.shownArtist
     Column(Modifier.width(156.dp).pressable(RoundedCornerShape(12.dp), pressedScale = .96f, onClick = open)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(tone)) {
             Artwork(seed.artwork, Modifier.fillMaxSize().graphicsLayer { alpha = .55f }, radius = 10)
@@ -991,7 +997,7 @@ private fun MixTile(seed: Track, index: Int, open: () -> Unit) {
         }
         Text("Mix de $artist", Modifier.padding(top = 6.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("A partir de ${seed.title}", color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("A partir de ${seed.shownTitle}", color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1004,9 +1010,9 @@ private fun VideoTile(track: Track, open: () -> Unit) {
                 Icon(Icons.Default.PlayArrow, null, Modifier.size(24.dp), tint = Paper)
             }
         }
-        Text(track.title, Modifier.padding(top = 7.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+        Text(track.shownTitle, Modifier.padding(top = 7.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
             letterSpacing = (-0.2).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(track.artist, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(track.shownArtist, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1501,9 +1507,9 @@ private fun SongOptions(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Artwork(track.artwork, Modifier.size(56.dp), radius = 8)
                 Column(Modifier.weight(1f)) {
-                    Text(track.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp,
+                    Text(track.shownTitle, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(track.artist, fontSize = 14.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.shownArtist, fontSize = 14.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconPress("Cerrar", close, 40.dp) { FigmaIcon(R.raw.nexvue_close, null, 20.dp, tint = Muted) }
             }
@@ -1537,9 +1543,9 @@ private fun SheetAction(title: String, icon: androidx.compose.ui.graphics.vector
 @Composable
 private fun TrackText(track: Track, modifier: Modifier = Modifier) {
     Column(modifier) {
-        Text(track.title, fontWeight = FontWeight.Medium, fontSize = 15.sp, letterSpacing = (-0.2).sp,
+        Text(track.shownTitle, fontWeight = FontWeight.Medium, fontSize = 15.sp, letterSpacing = (-0.2).sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (track.artist.isNotBlank()) Text(track.artist, color = Muted,
+        if (track.artist.isNotBlank()) Text(track.shownArtist, color = Muted,
             style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -1628,8 +1634,8 @@ private fun NowPlaying(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Artwork(track.artwork, Modifier.size(52.dp), radius = 8)
                     Column(Modifier.weight(1f)) {
-                        Text(track.title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(track.artist, color = Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(track.shownTitle, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(track.shownArtist, color = Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -1785,8 +1791,41 @@ private fun NowPlaying(
                         label = "Portada en pausa",
                     )
                     val lift by animateDpAsState(if (state.playing) 30.dp else 12.dp, tween(420), label = "Sombra de portada")
+                    // Deslizar la portada: a la derecha avanza, a la izquierda retrocede. Sigue al dedo 1:1.
+                    val swipe = remember { Animatable(0f) }
+                    val swipeScope = rememberCoroutineScope()
+                    val haptics = LocalHapticFeedback.current
+                    val density = LocalDensity.current
+                    val commitAt = with(density) { 96.dp.toPx() }
+                    val travel = with(density) { 380.dp.toPx() }
                     Box(
                         Modifier.widthIn(max = 380.dp).fillMaxWidth().aspectRatio(1f)
+                            .draggable(
+                                rememberDraggableState { delta -> swipeScope.launch { swipe.snapTo(swipe.value + delta) } },
+                                Orientation.Horizontal,
+                                onDragStopped = { velocity ->
+                                    val offset = swipe.value
+                                    val forward = offset > 0
+                                    val canMove = if (forward) player.hasNextMediaItem() else true
+                                    if (canMove && (kotlin.math.abs(offset) > commitAt || kotlin.math.abs(velocity) > 1600f && velocity * offset > 0)) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        val side = if (forward) 1f else -1f
+                                        swipe.animateTo(side * travel, tween(170, easing = EaseOutStrong), initialVelocity = velocity)
+                                        if (forward) player.seekToNextMediaItem()
+                                        else if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem() else player.seekTo(0)
+                                        swipe.snapTo(-side * travel * .45f)
+                                        swipe.animateTo(0f, spring(dampingRatio = .82f, stiffness = Spring.StiffnessMediumLow))
+                                    } else {
+                                        swipe.animateTo(0f, spring(dampingRatio = .7f, stiffness = Spring.StiffnessMedium), initialVelocity = velocity)
+                                    }
+                                },
+                            )
+                            .graphicsLayer {
+                                val progress = (kotlin.math.abs(swipe.value) / travel).coerceIn(0f, 1f)
+                                translationX = swipe.value
+                                rotationZ = swipe.value / travel * 4f
+                                alpha = 1f - progress * .55f
+                            }
                             .graphicsLayer { scaleX = scale; scaleY = scale }
                             .shadow(lift, RoundedCornerShape(12.dp), ambientColor = Color.Black, spotColor = Color.Black),
                     ) {
@@ -1800,9 +1839,10 @@ private fun NowPlaying(
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(track.title, fontFamily = DisplayFont, fontSize = 22.sp, lineHeight = 27.sp, letterSpacing = (-0.5).sp,
-                        fontWeight = FontWeight.Bold, color = Paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(track.artist, color = Paper.copy(alpha = .66f), fontSize = 20.sp, lineHeight = 25.sp,
+                    Text(track.shownTitle, Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1800),
+                        fontFamily = DisplayFont, fontSize = 22.sp, lineHeight = 27.sp, letterSpacing = (-0.5).sp,
+                        fontWeight = FontWeight.Bold, color = Paper, maxLines = 1)
+                    Text(track.shownArtist, color = Paper.copy(alpha = .66f), fontSize = 20.sp, lineHeight = 25.sp,
                         letterSpacing = (-0.4).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 val marked = saved.favorites.any { it.url == track.url }

@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.silva.nexvue.data.Lyrics
 import com.silva.nexvue.data.LyricsRepository
 import com.silva.nexvue.data.Track
+import com.silva.nexvue.data.shownTitle
 import com.silva.nexvue.playback.SleepTimer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -111,7 +112,7 @@ internal fun LyricsSheet(
                 Artwork(track.artwork, Modifier.size(48.dp), radius = 9)
                 Column(Modifier.weight(1f).padding(start = 11.dp)) {
                     Subheading("Letra")
-                    Text(track.title, color = Paper, fontWeight = FontWeight.SemiBold)
+                    Text(track.shownTitle, color = Paper, fontWeight = FontWeight.SemiBold)
                     if (track.artist.isNotBlank()) Text(track.artist, color = Muted)
                 }
                 IconButton(onClick = close) { FigmaIcon(R.raw.nexvue_close, "Cerrar letra") }
