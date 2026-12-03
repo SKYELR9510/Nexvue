@@ -18,7 +18,7 @@ class YouTubeMusicLyricsTest {
                 {"lyricLine":"Me mata el orgullo","cueRange":{"startTimeMilliseconds":"54860","endTimeMilliseconds":"57500"}},
                 {"lyricLine":"Ya yo me cansé","cueRange":{"startTimeMilliseconds":"12000","endTimeMilliseconds":"15000"}},
                 {"lyricLine":"♪","cueRange":{"startTimeMilliseconds":"1000"}}],
-              "sourceMessage":"Fuente: Musixmatch"}}}}}}}}"""))!!
+              "sourceMessage":"Fuente: Musixmatch"}}}}}}}}}"""))!!
         assertEquals(listOf(LyricLine(12000, "Ya yo me cansé"), LyricLine(54860, "Me mata el orgullo")), lyrics.timed)
         assertEquals("Fuente: Musixmatch", lyrics.source)
     }
