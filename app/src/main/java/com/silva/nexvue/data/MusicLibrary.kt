@@ -176,3 +176,18 @@ private fun decode(array: JSONArray?): List<Track> =
             it.optString("artwork").takeIf(String::isNotBlank),
         )
     }
+
+private const val MIX_LIMIT = 30
+
+internal fun LibraryState.sessionMix(): List<Track> {
+    val sources = listOf(favorites, recent, playlists.flatMap { it.tracks })
+    return buildList {
+        val seen = HashSet<String>()
+        repeat(sources.maxOf { it.size }) { index ->
+            sources.forEach { source ->
+                source.getOrNull(index)?.let { if (seen.add(it.url)) add(it) }
+            }
+            if (size >= MIX_LIMIT) return@buildList
+        }
+    }.take(MIX_LIMIT)
+}
