@@ -21,6 +21,9 @@ android {
     // se instala encima de la anterior y conserva los datos; sin ella Android exige desinstalar.
     val keystoreFile = providers.environmentVariable("NEXVUE_KEYSTORE_FILE").orNull
     val keystorePassword = providers.environmentVariable("NEXVUE_KEYSTORE_PASSWORD").orNull?.trim()?.takeIf(String::isNotEmpty)
+    if (keystoreFile != null && keystorePassword == null) {
+        throw GradleException("Falta NEXVUE_KEYSTORE_PASSWORD (está vacío): no se firmará con una clave provisional.")
+    }
     signingConfigs {
         if (keystoreFile != null && keystorePassword != null) create("nexvue") {
             storeFile = file(keystoreFile)

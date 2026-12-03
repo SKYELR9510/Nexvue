@@ -45,6 +45,15 @@ jobs:
             echo "::error::Falta el secreto NEXVUE_KEYSTORE: sin la clave fija, la versión no podría instalarse encima de la anterior."
             exit 1
           fi
+          # Huella pública de la clave fija de Nexvue: si el APK no la tiene, no se publica.
+          expected="919023398141fab2e962afba06fba9b0fe1f477d6eb64c82cd42beaccc2842a1"
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          actual=$("$apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk \
+            | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::El APK no está firmado con la clave de Nexvue ($actual)."
+            exit 1
+          fi
           version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
           tag="v${version}"
           cp app/build/outputs/apk/debug/app-debug.apk "Nexvue-${tag}.apk"
