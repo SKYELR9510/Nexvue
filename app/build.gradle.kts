@@ -20,7 +20,7 @@ android {
     // Clave de firma fija (secretos del repositorio en GitHub). Con la misma clave, cada versión nueva
     // se instala encima de la anterior y conserva los datos; sin ella Android exige desinstalar.
     val keystoreFile = providers.environmentVariable("NEXVUE_KEYSTORE_FILE").orNull
-    val keystorePassword = providers.environmentVariable("NEXVUE_KEYSTORE_PASSWORD").orNull
+    val keystorePassword = providers.environmentVariable("NEXVUE_KEYSTORE_PASSWORD").orNull?.trim()?.takeIf(String::isNotEmpty)
     signingConfigs {
         if (keystoreFile != null && keystorePassword != null) create("nexvue") {
             storeFile = file(keystoreFile)
