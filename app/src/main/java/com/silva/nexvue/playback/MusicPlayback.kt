@@ -5,6 +5,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import com.silva.nexvue.data.Track
+import com.silva.nexvue.data.MusicArtwork
 import com.silva.nexvue.data.sharpArtwork
 
 private const val SCHEME = "nexvue"
@@ -21,7 +22,7 @@ fun Track.mediaItem(video: Boolean = false, offlineOnly: Boolean = false, from: 
     if (from != null) builder.appendQueryParameter(FROM, from)
     val uri = builder.build()
     val metadata = MediaMetadata.Builder().setTitle(title).setArtist(artist)
-        .setArtworkUri(sharpArtwork(artwork)?.let(Uri::parse))
+        .setArtworkUri((MusicArtwork.known(this) ?: sharpArtwork(artwork))?.let(Uri::parse))
         .setIsBrowsable(false).setIsPlayable(true)
         .setMediaType(if (video) MediaMetadata.MEDIA_TYPE_VIDEO else MediaMetadata.MEDIA_TYPE_MUSIC)
         .build()

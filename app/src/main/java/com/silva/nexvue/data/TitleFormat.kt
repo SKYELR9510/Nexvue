@@ -31,8 +31,12 @@ internal fun displayTitle(title: String, artist: String): String {
     return result.trim(' ', '-', '–', '—', '|').ifBlank { title }
 }
 
-private fun fold(value: String): String =
+internal fun fold(value: String): String =
     Normalizer.normalize(value, Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").lowercase(Locale.ROOT).trim()
 
 internal val Track.shownTitle: String get() = displayTitle(title, artist)
 internal val Track.shownArtist: String get() = cleanArtist(artist)
+
+/** Nombres individuales del artista («ROSÉ & Bruno Mars» → rose, bruno mars), normalizados. */
+internal fun artistNames(artist: String): List<String> =
+    cleanArtist(artist).split(artistSplit).map(::fold).filter { it.length >= 2 }

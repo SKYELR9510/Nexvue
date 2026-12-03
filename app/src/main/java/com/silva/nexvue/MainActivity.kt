@@ -139,6 +139,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -183,6 +184,7 @@ import com.silva.nexvue.data.MusicResult
 import com.silva.nexvue.data.OfflineDownloads
 import com.silva.nexvue.data.Track
 import com.silva.nexvue.data.artworkCandidates
+import com.silva.nexvue.data.MusicArtwork
 import com.silva.nexvue.data.shownArtist
 import com.silva.nexvue.data.shownTitle
 import com.silva.nexvue.data.sessionMix
@@ -496,7 +498,7 @@ private fun Nexvue(
     }
 
     val playerVisible = nowPlaying && player != null && playback.track != null
-    val artworkTheme = rememberArtworkTheme(playback.track?.artwork)
+    val artworkTheme = rememberArtworkTheme(rememberTrackArt(playback.track))
     var pendingStation by remember { mutableStateOf<HomeStation?>(null) }
     LaunchedEffect(section) { if (section == Section.HOME) model.refreshHome() }
     LaunchedEffect(section, nowPlaying, pendingStation) {
@@ -648,7 +650,7 @@ private fun NexvueDock(
                 Row(Modifier.height(62.dp).padding(start = 8.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Artwork(track.artwork, Modifier.size(46.dp), radius = 8)
+                    TrackArtwork(track, Modifier.size(46.dp), radius = 8)
                     TrackText(track, Modifier.weight(1f))
                     if (playback.loading) CircularProgressIndicator(Modifier.size(20.dp), color = Paper, strokeWidth = 2.dp)
                     IconPress(if (playback.playing) "Pausar" else "Reproducir", { player?.togglePlay() }) {
@@ -792,7 +794,7 @@ private fun Home(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     gridItemsIndexed(recent, key = { _, track -> "again:" + track.url }) { index, track ->
-                        ShelfTile(track.shownTitle, track.shownArtist, track.artwork, Modifier.width(136.dp),
+                        ShelfTile(track, Modifier.width(136.dp),
                             options = { options(track) }) { play(recent, index) }
                     }
                 }
@@ -941,7 +943,7 @@ private fun SongGrid(tracks: List<Track>, ranked: Boolean, play: (Int) -> Unit, 
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Artwork(track.artwork, Modifier.size(50.dp), radius = 6)
+                TrackArtwork(track, Modifier.size(50.dp), radius = 6)
                 if (ranked) Text("${index + 1}", Modifier.width(22.dp), color = Paper, fontSize = 17.sp,
                     fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 TrackText(track, Modifier.weight(1f))
@@ -955,25 +957,23 @@ private fun SongGrid(tracks: List<Track>, ranked: Boolean, play: (Int) -> Unit, 
 
 @Composable
 private fun ShelfTile(
-    title: String,
-    subtitle: String,
-    artwork: String?,
+    track: Track,
     modifier: Modifier,
     options: (() -> Unit)? = null,
     open: () -> Unit,
 ) {
     Column(modifier.pressable(RoundedCornerShape(10.dp), pressedScale = .96f, onClick = open)) {
         Box {
-            Artwork(artwork, Modifier.fillMaxWidth().aspectRatio(1f), radius = 8)
+            TrackArtwork(track, Modifier.fillMaxWidth().aspectRatio(1f), radius = 8)
             if (options != null) Box(
                 Modifier.align(Alignment.TopEnd).padding(6.dp).size(30.dp).darkGlass(CircleShape, Ink)
                     .pressable(CircleShape, pressedScale = .88f, onClick = options),
                 contentAlignment = Alignment.Center,
             ) { FigmaIcon(R.raw.nexvue_more, "Opciones de la canción", 16.dp) }
         }
-        Text(title, Modifier.padding(top = 6.dp), fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+        Text(track.shownTitle, Modifier.padding(top = 6.dp), fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
             letterSpacing = (-0.2).sp, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (subtitle.isNotBlank()) Text(subtitle, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (track.shownArtist.isNotBlank()) Text(track.shownArtist, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -988,7 +988,7 @@ private fun MixTile(seed: Track, index: Int, open: () -> Unit) {
     val artist = seed.shownArtist
     Column(Modifier.width(156.dp).pressable(RoundedCornerShape(12.dp), pressedScale = .96f, onClick = open)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(tone)) {
-            Artwork(seed.artwork, Modifier.fillMaxSize().graphicsLayer { alpha = .55f }, radius = 10)
+            TrackArtwork(seed, Modifier.fillMaxSize().graphicsLayer { alpha = .55f }, radius = 10)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 0f to tone.copy(alpha = .15f), 1f to lerp(tone, Ink, .55f).copy(alpha = .95f))))
             Column(Modifier.align(Alignment.BottomStart).padding(11.dp)) {
@@ -1479,7 +1479,7 @@ internal fun TrackRow(track: Track, play: () -> Unit, options: (() -> Unit)? = n
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Artwork(track.artwork, Modifier.size(46.dp), radius = 8)
+        TrackArtwork(track, Modifier.size(46.dp), radius = 8)
         TrackText(track, Modifier.weight(1f))
         if (options != null) IconPress("Opciones de la canción", options, 40.dp) {
             FigmaIcon(R.raw.nexvue_more, null, 20.dp, tint = Muted)
@@ -1507,7 +1507,7 @@ private fun SongOptions(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 20.dp)) {
             Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Artwork(track.artwork, Modifier.size(56.dp), radius = 8)
+                TrackArtwork(track, Modifier.size(56.dp), radius = 8)
                 Column(Modifier.weight(1f)) {
                     Text(track.shownTitle, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1552,11 +1552,29 @@ private fun TrackText(track: Track, modifier: Modifier = Modifier) {
     }
 }
 
+/** Carátula de YouTube Music para la canción; null mientras todavía se busca. */
 @Composable
-internal fun Artwork(url: String?, modifier: Modifier, radius: Int = 12) {
+internal fun rememberTrackArt(track: Track?): String? {
+    val art by produceState(track?.let(MusicArtwork::known), track?.url) {
+        if (value == null && track != null) value = MusicArtwork.resolve(track)
+    }
+    return art
+}
+
+/** Carátula cuadrada de YouTube Music (no la miniatura del video), con shimmer mientras se busca. */
+@Composable
+internal fun TrackArtwork(track: Track, modifier: Modifier, radius: Int = 12) {
+    val art = rememberTrackArt(track)
+    Artwork(art, modifier, radius, loading = art == null && track.artwork != null)
+}
+
+@Composable
+internal fun Artwork(url: String?, modifier: Modifier, radius: Int = 12, loading: Boolean = false) {
     val context = LocalContext.current
     val shape = RoundedCornerShape(radius.dp)
-    var status by remember(url) { mutableStateOf(if (url.isNullOrBlank()) ArtStatus.EMPTY else ArtStatus.LOADING) }
+    var status by remember(url, loading) {
+        mutableStateOf(if (!url.isNullOrBlank() || loading) ArtStatus.LOADING else ArtStatus.EMPTY)
+    }
     // Prueba primero la versión en alta resolución; si no existe para ese video, pasa a la siguiente.
     val candidates = remember(url) { artworkCandidates(url) }
     var attempt by remember(url) { mutableIntStateOf(0) }
@@ -1639,7 +1657,7 @@ private fun NowPlaying(
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp).padding(bottom = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Artwork(track.artwork, Modifier.size(52.dp), radius = 8)
+                    TrackArtwork(track, Modifier.size(52.dp), radius = 8)
                     Column(Modifier.weight(1f)) {
                         Text(track.shownTitle, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(track.shownArtist, color = Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1750,7 +1768,8 @@ private fun NowPlaying(
             .graphicsLayer { clip = true; shape = RoundedCornerShape(if (drag > 0f) 28.dp else 0.dp) }
             .background(Ink),
     ) {
-        PlayerBackdrop(track.artwork, theme)
+        val art = rememberTrackArt(track)
+        PlayerBackdrop(art, theme)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
             Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.size(width = 40.dp, height = 5.dp).background(Color.White.copy(alpha = .38f), CircleShape))
@@ -1836,7 +1855,7 @@ private fun NowPlaying(
                             .graphicsLayer { scaleX = scale; scaleY = scale }
                             .shadow(lift, RoundedCornerShape(12.dp), ambientColor = Color.Black, spotColor = Color.Black),
                     ) {
-                        Artwork(track.artwork, Modifier.fillMaxSize(), radius = 12)
+                        Artwork(art, Modifier.fillMaxSize(), radius = 12, loading = art == null)
                         if (state.loading) Box(
                             Modifier.align(Alignment.BottomEnd).padding(10.dp).size(34.dp).darkGlass(CircleShape, Ink),
                             contentAlignment = Alignment.Center,

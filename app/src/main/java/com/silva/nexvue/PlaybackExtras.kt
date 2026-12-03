@@ -109,7 +109,7 @@ internal fun LyricsSheet(
     ModalBottomSheet(onDismissRequest = close, containerColor = theme.panelColor) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 20.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Artwork(track.artwork, Modifier.size(48.dp), radius = 9)
+                TrackArtwork(track, Modifier.size(48.dp), radius = 9)
                 Column(Modifier.weight(1f).padding(start = 11.dp)) {
                     Subheading("Letra")
                     Text(track.shownTitle, color = Paper, fontWeight = FontWeight.SemiBold)
