@@ -162,33 +162,17 @@ internal fun mergeLibraries(current: LibraryState, incoming: LibraryState): Libr
 }
 
 private fun encode(tracks: List<Track>) = JSONArray().apply {
-        tracks.forEach {
-            put(JSONObject().put("url", it.url).put("title", it.title)
-                .put("artist", it.artist).put("artwork", it.artwork))
-        }
+    tracks.forEach {
+        put(JSONObject().put("url", it.url).put("title", it.title)
+            .put("artist", it.artist).put("artwork", it.artwork))
     }
+}
 
 private fun decode(array: JSONArray?): List<Track> =
-        List(array?.length() ?: 0) { index -> array?.optJSONObject(index) }.mapNotNull {
-            val url = it?.optString("url").orEmpty()
-            if (url.isBlank() || it == null) null else Track(
-                url, it.optString("title"), it.optString("artist"),
-                it.optString("artwork").takeIf(String::isNotBlank),
-            )
-        }
-}
-
-private const val MIX_LIMIT = 30
-
-internal fun LibraryState.sessionMix(): List<Track> {
-    val sources = listOf(favorites, recent, playlists.flatMap { it.tracks })
-    return buildList {
-        val seen = HashSet<String>()
-        repeat(sources.maxOf { it.size }) { index ->
-            sources.forEach { source ->
-                source.getOrNull(index)?.let { if (seen.add(it.url)) add(it) }
-            }
-            if (size >= MIX_LIMIT) return@buildList
-        }
-    }.take(MIX_LIMIT)
-}
+    List(array?.length() ?: 0) { index -> array?.optJSONObject(index) }.mapNotNull {
+        val url = it?.optString("url").orEmpty()
+        if (url.isBlank() || it == null) null else Track(
+            url, it.optString("title"), it.optString("artist"),
+            it.optString("artwork").takeIf(String::isNotBlank),
+        )
+    }
