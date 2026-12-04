@@ -40,4 +40,16 @@ class LyricsPickTest {
 
     @Test fun otherArtistIsRejected() =
         assertNull(pickLyrics(listOf(lrc("BbY WOW", "Otra Persona", 226.0)), "BbY WOW", "KAROL G", 226_000))
+
+    @Test fun syncedFromAnotherSourceBeatsPlainText() {
+        val plain = Lyrics("Good boy\nYeah", emptyList(), "Fuente: Musixmatch")
+        val synced = Lyrics(null, listOf(LyricLine(1000, "Good boy")), LRCLIB_SOURCE)
+        assertEquals(synced, preferSynced(plain, synced))
+    }
+
+    @Test fun plainTextIsKeptWhenNothingIsSynced() {
+        val plain = Lyrics("Good boy", emptyList(), "Fuente: Musixmatch")
+        assertEquals(plain, preferSynced(plain, null))
+        assertNull(preferSynced(null, null))
+    }
 }

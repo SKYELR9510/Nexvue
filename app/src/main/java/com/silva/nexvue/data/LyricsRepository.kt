@@ -62,6 +62,10 @@ internal fun pickLyrics(candidates: List<LyricsCandidate>, title: String, artist
     return plain?.let { Lyrics(it, emptyList(), LRCLIB_SOURCE) }
 }
 
+/** La primera letra sincronizada; si ninguna tiene tiempos, la primera que exista. */
+internal fun preferSynced(vararg options: Lyrics?): Lyrics? =
+    options.firstOrNull { it?.timed?.isNotEmpty() == true } ?: options.firstOrNull { it != null }
+
 internal object LyricsRepository {
     private val client = OkHttpClient.Builder().callTimeout(12, java.util.concurrent.TimeUnit.SECONDS).build()
     private val cache = LruCache<String, Lyrics>(24)
@@ -73,7 +77,8 @@ internal object LyricsRepository {
         // Título legible: sin «Artista - » delante ni etiquetas como (Video Oficial).
         val title = track.shownTitle.trim()
         val artist = track.shownArtist.trim()
-        // 1. YouTube Music: la letra exacta de este video. 2. Si no la tiene, LRCLIB por título y artista.
+        // Siempre gana una letra sincronizada: 1. YouTube Music (la de este video), 2. LRCLIB.
+        // El texto sin tiempos solo se usa si ninguna fuente tiene la versión sincronizada.
         val official = videoId(track.url)?.let { id ->
             try {
                 youtubeMusic.lookup(id)
@@ -83,15 +88,19 @@ internal object LyricsRepository {
                 null
             }
         }
-        if (official != null) return@withContext official.also { cache.put(key, it) }
-        if (title.isEmpty()) return@withContext null
-        val strict = if (artist.isEmpty()) emptyList() else search {
-            addQueryParameter("track_name", title.replace(featuring, ""))
-            addQueryParameter("artist_name", artist)
+        if (official?.timed?.isNotEmpty() == true) return@withContext official.also { cache.put(key, it) }
+        val community = if (title.isEmpty()) null else try {
+            val strict = if (artist.isEmpty()) null else pickLyrics(search {
+                addQueryParameter("track_name", title.replace(featuring, ""))
+                addQueryParameter("artist_name", artist)
+            }, title, artist, durationMs)
+            if (strict?.timed?.isNotEmpty() == true) strict
+            else preferSynced(strict, pickLyrics(
+                search { addQueryParameter("q", "${title.replace(featuring, "")} $artist".trim()) }, title, artist, durationMs))
+        } catch (error: IOException) {
+            if (official == null) throw error else null
         }
-        val found = pickLyrics(strict, title, artist, durationMs)
-            ?: pickLyrics(search { addQueryParameter("q", "${title.replace(featuring, "")} $artist".trim()) }, title, artist, durationMs)
-        found?.also { cache.put(key, it) }
+        preferSynced(official, community)?.also { cache.put(key, it) }
     }
 
     private fun search(query: HttpUrl.Builder.() -> Unit): List<LyricsCandidate> {
