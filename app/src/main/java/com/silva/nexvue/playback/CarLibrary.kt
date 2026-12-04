@@ -35,9 +35,23 @@ import java.util.concurrent.ConcurrentHashMap
 internal class CarLibrary(
     private val app: NexvueApplication,
     private val scope: CoroutineScope,
+    private val saved: () -> SavedQueue?,
 ) : MediaLibrarySession.Callback {
     private val searches = ConcurrentHashMap<String, List<Track>>()
     @Volatile private var hits: List<Track> = emptyList()
+
+    /**
+     * Reanudación de Android: los controles del sistema o el Bluetooth del auto piden continuar aunque
+     * la app no esté abierta. Se entrega la última cola en el punto donde quedó.
+     */
+    override fun onPlaybackResumption(
+        mediaSession: MediaSession,
+        controller: MediaSession.ControllerInfo,
+    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+        val queue = saved() ?: return Futures.immediateFailedFuture(UnsupportedOperationException("Nada que reanudar"))
+        return Futures.immediateFuture(
+            MediaSession.MediaItemsWithStartPosition(queue.mediaItems(), queue.index, queue.positionMs))
+    }
 
     override fun onGetLibraryRoot(
         session: MediaLibrarySession,

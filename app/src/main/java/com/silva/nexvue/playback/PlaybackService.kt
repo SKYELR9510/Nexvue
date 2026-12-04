@@ -22,7 +22,11 @@ import androidx.media3.session.MediaLibraryService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import com.silva.nexvue.MainActivity
 import com.silva.nexvue.NexvueApplication
 import org.schabi.newpipe.extractor.ServiceList
@@ -37,6 +41,8 @@ class PlaybackService : MediaLibraryService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val sleepTimer get() = (application as NexvueApplication).sleepTimer
     private val streams = LruCache<String, Pair<Long, StreamInfo>>(16)
+    private val memory by lazy { PlaybackMemory(this) }
+    private var autosave: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -59,10 +65,23 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) recordCurrentTrack()
+                // Mientras suena, guarda el segundo cada 10 s; al pausar, en el acto.
+                autosave?.cancel()
+                autosave = if (isPlaying) scope.launch {
+                    while (isActive) {
+                        delay(10_000)
+                        memory.save(player)
+                    }
+                } else null
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
                 sleepTimer.check()
+                if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_POSITION_DISCONTINUITY,
+                        Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) {
+                    memory.save(player)
+                }
                 if (player.isPlaying && events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                     recordCurrentTrack()
                 }
@@ -78,7 +97,13 @@ class PlaybackService : MediaLibraryService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         // MediaLibrarySession expone el catálogo a Android Auto, al asistente y a otros navegadores de medios.
-        session = MediaLibrarySession.Builder(this, player, CarLibrary(application as NexvueApplication, scope))
+        // Si Android cerró el servicio (p. ej. en pausa con la pantalla bloqueada), recupera la cola.
+        memory.load()?.let { saved ->
+            player.setMediaItems(saved.mediaItems(), saved.index, saved.positionMs)
+            player.shuffleModeEnabled = saved.shuffle
+            player.repeatMode = saved.repeat
+        }
+        session = MediaLibrarySession.Builder(this, player, CarLibrary(application as NexvueApplication, scope, memory::load))
             .setSessionActivity(openApp)
             .build()
     }
@@ -86,6 +111,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onDestroy() {
+        memory.save(player)
         scope.cancel()
         sleepTimer.detach()
         session?.release()
