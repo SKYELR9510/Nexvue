@@ -3,13 +3,16 @@ package com.silva.nexvue
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -19,9 +22,26 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-internal data class ArtworkTheme(val first: Color, val second: Color) {
-    val accent: Color get() = lerp(first, Color.White, .54f)
+/**
+ * Motor cromático de NEXVUE: tres colores extraídos de la portada (dominante, secundario, de acento)
+ * de los que se derivan todos los tonos del reproductor. Ninguna pantalla debería usar un color fijo
+ * de marca para el reproductor: todo sale de aquí.
+ */
+internal data class ArtworkTheme(val first: Color, val second: Color, val third: Color = second) {
+    /** Tono claro y legible sobre fondo oscuro (iconos activos, corazón, textos destacados). */
+    val accent: Color get() = lift(first, .54f)
     val panelColor: Color get() = lerp(Panel, first, .14f)
+
+    /** Variante clara de cada color, para relleno de progreso, visualizador y reflejos. */
+    val lightFirst: Color get() = lift(first, .28f)
+    val lightSecond: Color get() = lift(second, .28f)
+    val lightThird: Color get() = lift(third, .28f)
+
+    /** Color base del cristal: muy oscuro, teñido por la portada. */
+    val glassBase: Color get() = lerp(Ink, first, .22f)
+
+    /** Fondo profundo para el reproductor: casi negro con el tinte de la portada. */
+    val deep: Color get() = lerp(Color(0xFF05060A), first, .10f)
 
     fun backdrop() = Brush.verticalGradient(
         0f to lerp(Ink, first, .26f),
@@ -35,21 +55,37 @@ internal data class ArtworkTheme(val first: Color, val second: Color) {
         .86f to lerp(Ink, second, .47f),
         1f to lerp(Ink, first, .76f),
     )
+
+    /** Degradado del progreso y del visualizador, en el orden de la portada. */
+    fun spectrum(alpha: Float = 1f) = listOf(lightFirst, lightSecond, lightThird).map { it.copy(alpha = alpha) }
+
+    private companion object {
+        /** Aclara hacia blanco lo justo para que el tono quede legible sobre negro. */
+        fun lift(color: Color, amount: Float): Color {
+            val lifted = lerp(color, Color.White, amount)
+            return if (lifted.luminance() < .30f) lerp(lifted, Color.White, .22f) else lifted
+        }
+    }
 }
 
-private val defaultTheme = ArtworkTheme(Color(0xFF79A348), Color(0xFF2F7160))
+/** Sin portada: un plateado frío y neutro, no un color de marca. */
+internal val NeutralTheme = ArtworkTheme(Color(0xFF8D96A8), Color(0xFF5E6676), Color(0xFFB4BAC6))
+
+/** Duración de la transición cromática entre canciones. */
+internal const val CHROMA_MILLIS = 900
+private val ChromaEasing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
 
 @Composable
 internal fun rememberArtworkTheme(artwork: String?): ArtworkTheme {
     val context = LocalContext.current
-    val theme by produceState(defaultTheme, artwork, context) {
+    val theme by produceState(NeutralTheme, artwork, context) {
         if (artwork.isNullOrBlank()) {
-            value = defaultTheme
+            value = NeutralTheme
             return@produceState
         }
         val request = ImageRequest.Builder(context).data(artwork).size(48).allowHardware(false).build()
         val bitmap = ((context.imageLoader.execute(request) as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
-        value = if (bitmap == null) defaultTheme else withContext(Dispatchers.Default) {
+        value = if (bitmap == null) NeutralTheme else withContext(Dispatchers.Default) {
             val compact = Bitmap.createScaledBitmap(bitmap, 48, 48, true)
             val pixels = IntArray(48 * 48)
             try {
@@ -57,16 +93,25 @@ internal fun rememberArtworkTheme(artwork: String?): ArtworkTheme {
             } finally {
                 if (compact !== bitmap) compact.recycle()
             }
-            sampleArtwork(pixels) ?: defaultTheme
+            sampleArtwork(pixels) ?: NeutralTheme
         }
     }
-    val first by animateColorAsState(theme.first, tween(420), label = "Color principal de portada")
-    val second by animateColorAsState(theme.second, tween(420), label = "Color secundario de portada")
-    return ArtworkTheme(first, second)
+    val spec = remember { tween<Color>(CHROMA_MILLIS, easing = ChromaEasing) }
+    val first by animateColorAsState(theme.first, spec, label = "Color dominante")
+    val second by animateColorAsState(theme.second, spec, label = "Color secundario")
+    val third by animateColorAsState(theme.third, spec, label = "Color de acento")
+    return ArtworkTheme(first, second, third)
 }
 
+/**
+ * Extrae hasta tres tonos dominantes, conservando la saturación y el brillo medios de la portada
+ * (acotados para que el cristal se vea premium y el texto siga legible). null si la portada es gris.
+ */
 internal fun sampleArtwork(pixels: IntArray): ArtworkTheme? {
-    val buckets = FloatArray(24)
+    val bins = 24
+    val weight = FloatArray(bins)
+    val saturation = FloatArray(bins)
+    val value = FloatArray(bins)
     for (pixel in pixels) {
         if ((pixel ushr 24) < 180) continue
         val r = ((pixel ushr 16) and 255) / 255f
@@ -81,17 +126,32 @@ internal fun sampleArtwork(pixels: IntArray): ArtworkTheme? {
             g -> (b - r) / delta + 2f
             else -> (r - g) / delta + 4f
         } * 60f
-        val bin = (((hue + 360f) % 360f / 15f).roundToInt()) % buckets.size
-        buckets[bin] += delta * (delta / max) * max
+        val bin = (((hue + 360f) % 360f / 15f).roundToInt()) % bins
+        val w = delta * (delta / max) * max
+        weight[bin] += w
+        saturation[bin] += (delta / max) * w
+        value[bin] += max * w
     }
-    val primary = buckets.indices.maxBy { buckets[it] }
-    if (buckets[primary] == 0f) return null
-    val other = buckets.indices
-        .filter { minOf(abs(it - primary), buckets.size - abs(it - primary)) >= 2 }
-        .maxBy { buckets[it] }
-    val secondary = if (buckets[other] >= buckets[primary] * .24f) other * 15f else (primary * 15f + 337f) % 360f
-    return ArtworkTheme(
-        Color.hsv(primary * 15f, .80f, .92f),
-        Color.hsv(secondary, .79f, .76f),
-    )
+    fun distance(a: Int, b: Int) = minOf(abs(a - b), bins - abs(a - b))
+    val primary = weight.indices.maxBy { weight[it] }
+    if (weight[primary] == 0f) return null
+    fun color(bin: Int, fallbackHue: Float? = null): Color {
+        if (fallbackHue != null || weight[bin] == 0f) {
+            val s = (saturation[primary] / weight[primary]).coerceIn(.45f, .85f)
+            val v = (value[primary] / weight[primary]).coerceIn(.62f, .90f)
+            return Color.hsv(fallbackHue ?: (bin * 15f), s, v)
+        }
+        val s = (saturation[bin] / weight[bin]).coerceIn(.45f, .85f)
+        val v = (value[bin] / weight[bin]).coerceIn(.62f, .95f)
+        return Color.hsv(bin * 15f, s, v)
+    }
+    val secondaryBin = weight.indices.filter { distance(it, primary) >= 2 }.maxBy { weight[it] }
+    val second = if (weight[secondaryBin] >= weight[primary] * .18f) color(secondaryBin)
+        else color(primary, (primary * 15f + 337f) % 360f)
+    val thirdBin = weight.indices
+        .filter { distance(it, primary) >= 2 && distance(it, secondaryBin) >= 2 }
+        .maxBy { weight[it] }
+    val third = if (weight[thirdBin] >= weight[primary] * .12f) color(thirdBin)
+        else color(primary, (primary * 15f + 28f) % 360f)
+    return ArtworkTheme(color(primary), second, third)
 }

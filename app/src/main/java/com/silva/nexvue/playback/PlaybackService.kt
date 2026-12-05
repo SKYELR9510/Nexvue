@@ -1,6 +1,7 @@
 package com.silva.nexvue.playback
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
@@ -15,7 +16,12 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaLibraryService
@@ -50,13 +56,27 @@ class PlaybackService : MediaLibraryService() {
         val source = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, ChunkedDataSource.Factory(http))) { spec ->
             if (spec.uri.scheme == "nexvue") resolveRequest(spec) else spec
         }
-        player = ExoPlayer.Builder(this)
+        // El audio pasa por una copia que alimenta el visualizador (no se modifica lo que suena).
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setAudioProcessors(arrayOf<AudioProcessor>(TeeAudioProcessor(AudioSpectrum)))
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .build()
+        }
+        player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(NexvueMediaSourceFactory(ProgressiveMediaSource.Factory(source)))
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         sleepTimer.attach { player.pause() }
+        NexvueEqualizer.init(this)
+        NexvueEqualizer.attach(player.audioSessionId)
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -87,6 +107,10 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
 
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                NexvueEqualizer.attach(audioSessionId)
+            }
+
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 player.currentMediaItem?.track()?.let { streams.remove(it.url) }
             }
@@ -114,6 +138,7 @@ class PlaybackService : MediaLibraryService() {
         memory.save(player)
         scope.cancel()
         sleepTimer.detach()
+        NexvueEqualizer.release()
         session?.release()
         session = null
         player.release()

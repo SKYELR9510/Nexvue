@@ -107,7 +107,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DownloadDone
-import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.outlined.Share
@@ -189,6 +188,15 @@ import com.silva.nexvue.data.MusicArtwork
 import com.silva.nexvue.data.shownArtist
 import com.silva.nexvue.data.shownTitle
 import com.silva.nexvue.data.sessionMix
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.draw.rotate
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Tune
+import com.silva.nexvue.playback.AudioSpectrum
+import com.silva.nexvue.playback.NexvueEqualizer
+import com.silva.nexvue.playback.SPECTRUM_BANDS
 import com.silva.nexvue.playback.PlaybackService
 import com.silva.nexvue.playback.SleepTimer
 import com.silva.nexvue.playback.upcomingIndices
@@ -1658,6 +1666,7 @@ private fun NowPlaying(
     var showTimer by rememberSaveable { mutableStateOf(false) }
     val deadline by timer.deadline.collectAsStateWithLifecycle()
     var showQueue by rememberSaveable { mutableStateOf(false) }
+    var showEqualizer by rememberSaveable { mutableStateOf(false) }
     var position by remember(player) { mutableStateOf(0L) }
     var duration by remember(player) { mutableStateOf(0L) }
     LaunchedEffect(player, track) {
@@ -1690,6 +1699,7 @@ private fun NowPlaying(
         }
     }
     if (showTimer) SleepSheet(timer) { showTimer = false }
+    if (showEqualizer) EqualizerSheet(theme) { showEqualizer = false }
     if (showLyrics) LyricsSheet(track, duration, position, theme, state.playing, player::togglePlay, seek = { player.seekTo(it) }) { showLyrics = false }
     if (showQueue) {
         ModalBottomSheet(onDismissRequest = { showQueue = false }, containerColor = theme.panelColor) {
@@ -1700,7 +1710,7 @@ private fun NowPlaying(
                 }
                 Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     QueueToggle(
-                        title = "Aleatorio", active = state.shuffle,
+                        title = "Aleatorio", active = state.shuffle, theme = theme,
                         description = if (state.shuffle) "Desactivar aleatorio" else "Activar aleatorio",
                         modifier = Modifier.weight(1f),
                         icon = { tint -> Icon(Icons.Outlined.Shuffle, null, Modifier.size(18.dp), tint = tint) },
@@ -1712,6 +1722,7 @@ private fun NowPlaying(
                             else -> "Repetir"
                         },
                         active = state.repeatMode != Player.REPEAT_MODE_OFF,
+                        theme = theme,
                         description = when (state.repeatMode) {
                             Player.REPEAT_MODE_OFF -> "Activar repetición de la cola"
                             Player.REPEAT_MODE_ALL -> "Repetir solo esta canción"
@@ -1767,6 +1778,7 @@ private fun NowPlaying(
     // que conserva la velocidad del dedo.
     var drag by remember { mutableFloatStateOf(0f) }
     val dismissAt = with(LocalDensity.current) { 140.dp.toPx() }
+    val equalizer by NexvueEqualizer.state.collectAsStateWithLifecycle()
     Box(
         modifier
             .offset { IntOffset(0, drag.roundToInt()) }
@@ -1781,167 +1793,249 @@ private fun NowPlaying(
                 },
             )
             .graphicsLayer { clip = true; shape = RoundedCornerShape(if (drag > 0f) 28.dp else 0.dp) }
-            .background(Ink),
+            .background(theme.deep),
     ) {
         val art = rememberTrackArt(track)
         PlayerBackdrop(art, theme)
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(width = 40.dp, height = 5.dp).background(Color.White.copy(alpha = .38f), CircleShape))
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconPress("Minimizar reproductor", back) { FigmaIcon(R.raw.nexvue_down, null, 24.dp) }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    if (state.offlineOnly) {
-                        Text("Sin conexión · Solo audio", color = Paper, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.glass(CircleShape).padding(horizontal = 14.dp, vertical = 7.dp))
+        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp)) {
+            // Tamaños adaptables: los botones crecen con el ancho, sin pasar de lo cómodo para el pulgar.
+            val side = (maxWidth * .15f).coerceIn(52.dp, 66.dp)
+            val play = side * 1.45f
+            val compact = maxHeight < 700.dp
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(width = 40.dp, height = 5.dp).background(Color.White.copy(alpha = .32f), CircleShape))
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlassButton("Minimizar reproductor", back, 46.dp, theme.second) {
+                        FigmaIcon(R.raw.nexvue_down, null, 22.dp)
+                    }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        if (state.offlineOnly) {
+                            Text("Sin conexión · Solo audio", color = Paper, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.liquidGlass(CircleShape, theme.second, .2f).padding(horizontal = 14.dp, vertical = 9.dp))
+                        } else {
+                            LiquidSegmented(
+                                options = listOf("Audio", "Video"),
+                                selected = if (state.video) 1 else 0,
+                                tint = theme.first,
+                                onSelect = { index -> if ((index == 1) != state.video) player.switchMode(index == 1) },
+                                itemWidth = if (maxWidth < 360.dp) 74.dp else 86.dp,
+                            )
+                        }
+                    }
+                    GlassButton("Más controles", { showControls = true }, 46.dp, theme.second) {
+                        FigmaIcon(R.raw.nexvue_more, null, 20.dp)
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth().padding(top = 18.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
+                    val frame = RoundedCornerShape(28.dp)
+                    if (state.video && !state.failed) {
+                        AndroidView(
+                            factory = { context -> PlayerView(context).apply { useController = false } },
+                            update = { it.player = player },
+                            onReset = null,
+                            onRelease = { it.player = null },
+                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                                .shadow(24.dp, frame, ambientColor = theme.first, spotColor = theme.first)
+                                .clip(frame)
+                                .border(1.dp, Brush.sweepGradient(theme.spectrum(.7f) + theme.lightFirst.copy(alpha = .7f)), frame),
+                        )
                     } else {
-                        Row(Modifier.glass(CircleShape).padding(3.dp)) {
-                            listOf(false to "Audio", true to "Video").forEach { (video, title) ->
-                                val selected = state.video == video
-                                val fill by animateColorAsState(
-                                    if (selected) Color.White.copy(alpha = .22f) else Color.Transparent, tween(180), label = "Modo")
-                                Box(
-                                    Modifier.size(width = 74.dp, height = 30.dp).background(fill, CircleShape)
-                                        .pressable(CircleShape, pressedScale = .94f, role = Role.Tab) { player.switchMode(video) }
-                                        .semantics { this.selected = selected },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(title, color = if (selected) Paper else Paper.copy(alpha = .66f), fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold)
+                        val scale by animateFloatAsState(
+                            if (state.playing || state.loading) 1f else .88f,
+                            spring(dampingRatio = .74f, stiffness = Spring.StiffnessLow),
+                            label = "Portada en pausa",
+                        )
+                        val lift by animateDpAsState(if (state.playing) 34.dp else 14.dp, tween(420), label = "Sombra de portada")
+                        // Deslizar la portada: a la izquierda avanza, a la derecha retrocede. Sigue al dedo 1:1.
+                        val swipe = remember { Animatable(0f) }
+                        val swipeScope = rememberCoroutineScope()
+                        val haptics = LocalHapticFeedback.current
+                        val density = LocalDensity.current
+                        val commitAt = with(density) { 96.dp.toPx() }
+                        val travel = with(density) { 380.dp.toPx() }
+                        Box(
+                            Modifier.widthIn(max = 420.dp).fillMaxWidth().aspectRatio(1f, matchHeightConstraintsFirst = true)
+                                .draggable(
+                                    rememberDraggableState { delta -> swipeScope.launch { swipe.snapTo(swipe.value + delta) } },
+                                    Orientation.Horizontal,
+                                    onDragStopped = { velocity ->
+                                        val offset = swipe.value
+                                        val forward = offset < 0
+                                        val canMove = if (forward) player.hasNextMediaItem() else true
+                                        if (canMove && (kotlin.math.abs(offset) > commitAt || kotlin.math.abs(velocity) > 1600f && velocity * offset > 0)) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            val side = if (forward) -1f else 1f
+                                            swipe.animateTo(side * travel, tween(170, easing = EaseOutStrong), initialVelocity = velocity)
+                                            if (forward) player.seekToNextMediaItem()
+                                            else if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem() else player.seekTo(0)
+                                            swipe.snapTo(-side * travel * .45f)
+                                            swipe.animateTo(0f, spring(dampingRatio = .82f, stiffness = Spring.StiffnessMediumLow))
+                                        } else {
+                                            swipe.animateTo(0f, spring(dampingRatio = .7f, stiffness = Spring.StiffnessMedium), initialVelocity = velocity)
+                                        }
+                                    },
+                                )
+                                .graphicsLayer {
+                                    val progress = (kotlin.math.abs(swipe.value) / travel).coerceIn(0f, 1f)
+                                    translationX = swipe.value
+                                    rotationZ = swipe.value / travel * 4f
+                                    alpha = 1f - progress * .55f
                                 }
-                            }
+                                .graphicsLayer { scaleX = scale; scaleY = scale }
+                                // Sombra teñida por la portada: la carátula parece flotar sobre su propia luz.
+                                .shadow(lift, frame, ambientColor = theme.first, spotColor = lerp(Color.Black, theme.first, .7f)),
+                        ) {
+                            Artwork(art, Modifier.fillMaxSize(), radius = 28, loading = art == null)
+                            // Borde luminoso sutil con los colores de la portada y un reflejo arriba.
+                            Box(
+                                Modifier.fillMaxSize()
+                                    .border(1.5.dp, Brush.sweepGradient(
+                                        listOf(theme.lightFirst.copy(alpha = .75f), Color.White.copy(alpha = .35f),
+                                            theme.lightSecond.copy(alpha = .6f), theme.lightThird.copy(alpha = .7f),
+                                            theme.lightFirst.copy(alpha = .75f)),
+                                    ), frame)
+                                    .background(Brush.verticalGradient(
+                                        0f to Color.White.copy(alpha = .10f), .22f to Color.Transparent,
+                                    ), frame),
+                            )
+                            if (state.loading) Box(
+                                Modifier.align(Alignment.BottomEnd).padding(12.dp).size(36.dp)
+                                    .liquidGlass(CircleShape, theme.second, .5f),
+                                contentAlignment = Alignment.Center,
+                            ) { CircularProgressIndicator(Modifier.size(18.dp), color = Paper, strokeWidth = 2.dp) }
                         }
                     }
                 }
-                IconPress("Más controles", { showControls = true }) { FigmaIcon(R.raw.nexvue_more, null, 22.dp) }
-            }
-            Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
-                if (state.video && !state.failed) {
-                    AndroidView(
-                        factory = { context -> PlayerView(context).apply { useController = false } },
-                        update = { it.player = player },
-                        onReset = null,
-                        onRelease = { it.player = null },
-                        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)),
-                    )
-                } else {
-                    val scale by animateFloatAsState(
-                        if (state.playing || state.loading) 1f else .82f,
-                        spring(dampingRatio = .74f, stiffness = Spring.StiffnessLow),
-                        label = "Portada en pausa",
-                    )
-                    val lift by animateDpAsState(if (state.playing) 30.dp else 12.dp, tween(420), label = "Sombra de portada")
-                    // Deslizar la portada: a la izquierda avanza, a la derecha retrocede. Sigue al dedo 1:1.
-                    val swipe = remember { Animatable(0f) }
-                    val swipeScope = rememberCoroutineScope()
-                    val haptics = LocalHapticFeedback.current
-                    val density = LocalDensity.current
-                    val commitAt = with(density) { 96.dp.toPx() }
-                    val travel = with(density) { 380.dp.toPx() }
-                    Box(
-                        Modifier.widthIn(max = 380.dp).fillMaxWidth().aspectRatio(1f)
-                            .draggable(
-                                rememberDraggableState { delta -> swipeScope.launch { swipe.snapTo(swipe.value + delta) } },
-                                Orientation.Horizontal,
-                                onDragStopped = { velocity ->
-                                    val offset = swipe.value
-                                    val forward = offset < 0
-                                    val canMove = if (forward) player.hasNextMediaItem() else true
-                                    if (canMove && (kotlin.math.abs(offset) > commitAt || kotlin.math.abs(velocity) > 1600f && velocity * offset > 0)) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        val side = if (forward) -1f else 1f
-                                        swipe.animateTo(side * travel, tween(170, easing = EaseOutStrong), initialVelocity = velocity)
-                                        if (forward) player.seekToNextMediaItem()
-                                        else if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem() else player.seekTo(0)
-                                        swipe.snapTo(-side * travel * .45f)
-                                        swipe.animateTo(0f, spring(dampingRatio = .82f, stiffness = Spring.StiffnessMediumLow))
-                                    } else {
-                                        swipe.animateTo(0f, spring(dampingRatio = .7f, stiffness = Spring.StiffnessMedium), initialVelocity = velocity)
-                                    }
-                                },
-                            )
-                            .graphicsLayer {
-                                val progress = (kotlin.math.abs(swipe.value) / travel).coerceIn(0f, 1f)
-                                translationX = swipe.value
-                                rotationZ = swipe.value / travel * 4f
-                                alpha = 1f - progress * .55f
-                            }
-                            .graphicsLayer { scaleX = scale; scaleY = scale }
-                            .shadow(lift, RoundedCornerShape(12.dp), ambientColor = Color.Black, spotColor = Color.Black),
+                if (!state.video) PlayerSpectrum(state.playing, theme,
+                    Modifier.fillMaxWidth().height(if (compact) 26.dp else 38.dp).padding(horizontal = 6.dp))
+                Row(Modifier.fillMaxWidth().padding(top = if (compact) 8.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(track.shownTitle, Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1800),
+                            fontFamily = DisplayFont, fontSize = 24.sp, lineHeight = 29.sp, letterSpacing = (-0.5).sp,
+                            fontWeight = FontWeight.Bold, color = Paper, maxLines = 1)
+                        Text(track.shownArtist, color = Paper.copy(alpha = .68f), fontSize = 17.sp, lineHeight = 22.sp,
+                            letterSpacing = (-0.2).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    val marked = saved.favorites.any { it.url == track.url }
+                    val pop = remember { Animatable(1f) }
+                    var wasMarked by remember(track.url) { mutableStateOf(marked) }
+                    LaunchedEffect(marked) {
+                        // Solo al marcar: confirma el gesto sin animar cada vez que se abre el reproductor.
+                        if (marked && !wasMarked) {
+                            pop.snapTo(.7f)
+                            pop.animateTo(1f, spring(dampingRatio = .45f, stiffness = Spring.StiffnessMedium))
+                        }
+                        wasMarked = marked
+                    }
+                    GlassButton(
+                        if (marked) "Quitar de favoritos" else "Guardar en favoritos", favorite, 50.dp,
+                        if (marked) theme.first else theme.second,
+                        Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value },
+                        shape = RoundedCornerShape(16.dp), active = marked, selected = marked,
                     ) {
-                        Artwork(art, Modifier.fillMaxSize(), radius = 12, loading = art == null)
-                        if (state.loading) Box(
-                            Modifier.align(Alignment.BottomEnd).padding(10.dp).size(34.dp).darkGlass(CircleShape, Ink),
-                            contentAlignment = Alignment.Center,
-                        ) { CircularProgressIndicator(Modifier.size(18.dp), color = Paper, strokeWidth = 2.dp) }
+                        if (marked) Icon(Icons.Default.Favorite, null, Modifier.size(22.dp), tint = theme.accent)
+                        else FigmaIcon(R.raw.nexvue_heart, null, 22.dp)
                     }
                 }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(track.shownTitle, Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1800),
-                        fontFamily = DisplayFont, fontSize = 22.sp, lineHeight = 27.sp, letterSpacing = (-0.5).sp,
-                        fontWeight = FontWeight.Bold, color = Paper, maxLines = 1)
-                    Text(track.shownArtist, color = Paper.copy(alpha = .66f), fontSize = 20.sp, lineHeight = 25.sp,
-                        letterSpacing = (-0.4).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                GlassProgressBar(position, duration, track.url, theme, Modifier.padding(top = if (compact) 8.dp else 14.dp)) {
+                    player.seekTo(it)
                 }
-                val marked = saved.favorites.any { it.url == track.url }
-                val pop = remember { Animatable(1f) }
-                var wasMarked by remember(track.url) { mutableStateOf(marked) }
-                LaunchedEffect(marked) {
-                    // Solo al marcar: confirma el gesto sin animar cada vez que se abre el reproductor.
-                    if (marked && !wasMarked) {
-                        pop.snapTo(.7f)
-                        pop.animateTo(1f, spring(dampingRatio = .45f, stiffness = Spring.StiffnessMedium))
+                Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 8.dp else 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    val off = Paper.copy(alpha = .72f)
+                    GlassButton(
+                        if (state.shuffle) "Desactivar aleatorio" else "Activar aleatorio",
+                        { player.shuffleModeEnabled = !state.shuffle }, side,
+                        if (state.shuffle) theme.first else theme.second, active = state.shuffle, selected = state.shuffle,
+                    ) { Icon(Icons.Outlined.Shuffle, null, Modifier.size(side * .4f), tint = if (state.shuffle) Paper else off) }
+                    GlassButton("Anterior", player::seekToPrevious, side, theme.second) {
+                        FigmaIcon(R.raw.nexvue_prev, null, side * .46f)
                     }
-                    wasMarked = marked
+                    GlassButton(if (state.playing) "Pausar" else "Reproducir", player::togglePlay, play, theme.first, prominent = true) {
+                        PlayPauseGlyph(state.playing, play * .42f)
+                    }
+                    GlassButton("Siguiente", player::seekToNext, side, theme.second) {
+                        FigmaIcon(R.raw.nexvue_next, null, side * .46f)
+                    }
+                    val repeating = state.repeatMode != Player.REPEAT_MODE_OFF
+                    GlassButton(
+                        when (state.repeatMode) {
+                            Player.REPEAT_MODE_OFF -> "Activar repetición de la cola"
+                            Player.REPEAT_MODE_ALL -> "Repetir solo esta canción"
+                            else -> "Desactivar repetición"
+                        },
+                        {
+                            player.repeatMode = when (state.repeatMode) {
+                                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                else -> Player.REPEAT_MODE_OFF
+                            }
+                        },
+                        side, if (repeating) theme.first else theme.second, active = repeating, selected = repeating,
+                    ) {
+                        Icon(if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
+                            null, Modifier.size(side * .4f), tint = if (repeating) Paper else off)
+                    }
                 }
-                Box(
-                    Modifier.size(38.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.glass(CircleShape)
-                        .pressable(CircleShape, pressedScale = .86f, onClick = favorite)
-                        .semantics { contentDescription = if (marked) "Quitar de favoritos" else "Guardar en favoritos" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (marked) Icon(Icons.Default.Favorite, null, Modifier.size(19.dp), tint = Accent)
-                    else FigmaIcon(R.raw.nexvue_heart, null, 19.dp)
+                if (state.failed) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).liquidGlass(RoundedCornerShape(16.dp), theme.second, .3f)
+                        .padding(start = 14.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (state.video) "No se pudo reproducir el video. Prueba Audio."
+                            else "No se pudo reproducir esta canción.", color = Paper, fontSize = 13.sp,
+                            modifier = Modifier.weight(1f))
+                        TextButton(onClick = { player.prepare(); player.play() }) { Text("Reintentar", color = theme.accent) }
+                    }
                 }
-            }
-            ScrubBar(position, duration, track.url, Modifier.padding(top = 14.dp)) { player.seekTo(it) }
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically) {
-                IconPress("Anterior", player::seekToPrevious, 68.dp) { FigmaIcon(R.raw.nexvue_prev, null, 34.dp) }
-                IconPress(if (state.playing) "Pausar" else "Reproducir", player::togglePlay, 84.dp) {
-                    PlayPauseGlyph(state.playing, 48.dp)
-                }
-                IconPress("Siguiente", player::seekToNext, 68.dp) { FigmaIcon(R.raw.nexvue_next, null, 34.dp) }
-            }
-            if (state.failed) {
-                Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(start = 14.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (state.video) "No se pudo reproducir el video. Prueba Audio."
-                        else "No se pudo reproducir esta canción.", color = Paper, fontSize = 13.sp,
-                        modifier = Modifier.weight(1f))
-                    TextButton(onClick = { player.prepare(); player.play() }) { Text("Reintentar", color = Accent) }
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceAround,
-            ) {
-                PlayerTool("Letra", Paper, { showLyrics = true }) { tint ->
-                    Icon(Icons.Outlined.Lyrics, null, Modifier.size(22.dp), tint = tint)
-                }
-                PlayerTool("Temporizador", if (deadline != null) Accent else Paper.copy(alpha = .74f), { showTimer = true }) { tint ->
-                    Icon(Icons.Outlined.NightsStay, null, Modifier.size(22.dp), tint = tint)
-                }
-                PlayerTool("Cola", Paper.copy(alpha = .74f), { showQueue = true }) { tint ->
-                    FigmaIcon(R.raw.nexvue_queue, null, 22.dp, tint = tint)
+                GlassToolbar(theme, Modifier.padding(top = 2.dp, bottom = 10.dp)) {
+                    val idle = Paper.copy(alpha = .86f)
+                    ToolbarItem("Letra", idle, showDivider = true, onClick = { showLyrics = true }) { tint ->
+                        Icon(Icons.Outlined.Lyrics, null, Modifier.size(24.dp), tint = tint)
+                    }
+                    ToolbarItem("Temporizador", if (deadline != null) theme.accent else idle, showDivider = true,
+                        onClick = { showTimer = true }) { tint ->
+                        Icon(Icons.Outlined.Timer, null, Modifier.size(24.dp), tint = tint)
+                    }
+                    ToolbarItem("Cola", idle, showDivider = true, onClick = { showQueue = true }) { tint ->
+                        FigmaIcon(R.raw.nexvue_queue, null, 24.dp, tint = tint)
+                    }
+                    ToolbarItem("Ecualizador", if (equalizer.enabled) theme.accent else idle, showDivider = false,
+                        onClick = { showEqualizer = true }) { tint ->
+                        Icon(Icons.Outlined.Tune, null, Modifier.size(24.dp).rotate(90f), tint = tint)
+                    }
                 }
             }
         }
     }
+}
+
+/**
+ * Visualizador alimentado por el audio real que suena. Solo pide cuadros mientras está en pantalla;
+ * en pausa las barras bajan con suavidad y el bucle se detiene para no gastar batería.
+ */
+@Composable
+private fun PlayerSpectrum(playing: Boolean, theme: ArtworkTheme, modifier: Modifier) {
+    val levels = remember { FloatArray(SPECTRUM_BANDS) }
+    var tick by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) {
+        AudioSpectrum.watch()
+        onDispose { AudioSpectrum.unwatch() }
+    }
+    LaunchedEffect(playing) {
+        while (true) {
+            val settled = withFrameNanos {
+                val frame = if (playing) AudioSpectrum.frame() else null
+                if (frame != null) frame.copyInto(levels)
+                else if (!playing) for (i in levels.indices) levels[i] *= .86f
+                tick++
+                !playing && levels.all { it < .01f }
+            }
+            if (settled) break
+        }
+    }
+    SpectrumBars({ tick; levels }, theme, modifier)
 }
 
 /** Reproducir ⇄ pausa: fundido cruzado breve con un leve cambio de escala, sin girar ni rebotar. */
@@ -1956,99 +2050,47 @@ private fun PlayPauseGlyph(playing: Boolean, size: androidx.compose.ui.unit.Dp) 
         contentAlignment = Alignment.Center,
         label = "Reproducir o pausar",
     ) { isPlaying ->
-        if (isPlaying) FigmaIcon(R.raw.nexvue_pause, null, size * .96f)
+        if (isPlaying) FigmaIcon(R.raw.nexvue_pause, null, size * .96f, tint = Paper)
         else FigmaIcon(R.raw.nexvue_play_accent, null, size, tint = Paper)
     }
 }
 
-/** Fondo del reproductor: la portada difuminada a pantalla completa con un velo oscuro para el texto. */
+/**
+ * Fondo dinámico del reproductor: base profunda teñida, la portada muy difuminada y tres manchas de
+ * luz con los colores extraídos, bajo un velo que asegura el contraste del texto.
+ */
 @Composable
 private fun PlayerBackdrop(artwork: String?, theme: ArtworkTheme) {
     val context = LocalContext.current
-    Box(Modifier.fillMaxSize().background(theme.backdrop())) {
+    Box(Modifier.fillMaxSize().background(theme.deep)) {
         if (!artwork.isNullOrBlank()) {
             // Una imagen diminuta ampliada ya se ve suave; en Android 12+ además se difumina de verdad.
             val request = remember(context, artwork) {
-                ImageRequest.Builder(context).data(artwork).size(72).crossfade(450).build()
+                ImageRequest.Builder(context).data(artwork).size(72).crossfade(CHROMA_MILLIS).build()
             }
             AsyncImage(
                 request, null,
-                Modifier.fillMaxSize().graphicsLayer { scaleX = 1.25f; scaleY = 1.25f; alpha = .85f }
-                    .blur(70.dp, BlurredEdgeTreatment.Unbounded),
+                Modifier.fillMaxSize().graphicsLayer { scaleX = 1.3f; scaleY = 1.3f; alpha = .55f }
+                    .blur(80.dp, BlurredEdgeTreatment.Unbounded),
                 contentScale = ContentScale.Crop,
             )
         }
+        Canvas(Modifier.fillMaxSize()) {
+            fun blob(color: Color, x: Float, y: Float, radius: Float, alpha: Float) = drawCircle(
+                Brush.radialGradient(listOf(color.copy(alpha = alpha), Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(size.width * x, size.height * y), radius = size.maxDimension * radius),
+                radius = size.maxDimension * radius,
+                center = androidx.compose.ui.geometry.Offset(size.width * x, size.height * y),
+            )
+            blob(theme.first, .15f, .18f, .55f, .42f)
+            blob(theme.second, .95f, .45f, .5f, .32f)
+            blob(theme.third, .3f, .92f, .55f, .30f)
+        }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-            0f to Ink.copy(alpha = .30f),
-            .45f to lerp(Ink, theme.second, .10f).copy(alpha = .42f),
-            1f to Ink.copy(alpha = .86f),
+            0f to Color.Black.copy(alpha = .22f),
+            .5f to Color.Black.copy(alpha = .30f),
+            1f to lerp(Color.Black, theme.deep, .4f).copy(alpha = .78f),
         )))
-    }
-}
-
-/** Barra de progreso fina que se engrosa al arrastrar; admite toque, arrastre y lectores de pantalla. */
-@Composable
-private fun ScrubBar(position: Long, duration: Long, key: Any, modifier: Modifier = Modifier, seek: (Long) -> Unit) {
-    var scrub by remember(key) { mutableStateOf<Float?>(null) }
-    val enabled = duration > 0
-    val played = if (!enabled) 0f else (position.toFloat() / duration).coerceIn(0f, 1f)
-    val fraction = scrub ?: played
-    val dragging = scrub != null
-    val thickness by animateDpAsState(if (dragging) 12.dp else 6.dp, spring(stiffness = Spring.StiffnessMediumLow),
-        label = "Grosor de la barra")
-    val fill by animateColorAsState(if (dragging) Paper else Paper.copy(alpha = .72f), tween(160), label = "Progreso")
-    Column(modifier.fillMaxWidth()) {
-        Box(
-            Modifier.fillMaxWidth().height(30.dp)
-                .pointerInput(duration) {
-                    if (duration <= 0) return@pointerInput
-                    detectHorizontalDragGestures(
-                        onDragStart = { scrub = (it.x / size.width).coerceIn(0f, 1f) },
-                        onDragEnd = {
-                            scrub?.let { seek((duration * it).toLong()) }
-                            scrub = null
-                        },
-                        onDragCancel = { scrub = null },
-                    ) { change, _ ->
-                        change.consume()
-                        scrub = (change.position.x / size.width).coerceIn(0f, 1f)
-                    }
-                }
-                .pointerInput(duration) {
-                    if (duration <= 0) return@pointerInput
-                    detectTapGestures { seek((duration * (it.x / size.width).coerceIn(0f, 1f)).toLong()) }
-                }
-                .semantics {
-                    contentDescription = "Posición de reproducción"
-                    progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-                    if (enabled) setProgress { target -> seek((duration * target.coerceIn(0f, 1f)).toLong()); true }
-                },
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Box(Modifier.fillMaxWidth().height(thickness).background(Color.White.copy(alpha = .20f), CircleShape)) {
-                Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(fill, CircleShape))
-            }
-        }
-        val shown = if (scrub != null) (duration * fraction).toLong() else position
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            val style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
-            Text(time(shown), color = Paper.copy(alpha = if (dragging) .95f else .62f), style = style)
-            Text(if (enabled) "-" + time((duration - shown).coerceAtLeast(0L)) else "--:--",
-                color = Paper.copy(alpha = if (dragging) .95f else .62f), style = style)
-        }
-    }
-}
-
-@Composable
-private fun PlayerTool(label: String, tint: Color, onClick: () -> Unit, icon: @Composable (Color) -> Unit) {
-    Column(
-        Modifier.width(92.dp).pressable(RoundedCornerShape(14.dp), pressedScale = .9f, onClick = onClick)
-            .padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        icon(tint)
-        Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -2056,16 +2098,17 @@ private fun PlayerTool(label: String, tint: Color, onClick: () -> Unit, icon: @C
 private fun QueueToggle(
     title: String,
     active: Boolean,
+    theme: ArtworkTheme,
     description: String,
     modifier: Modifier,
     icon: @Composable (Color) -> Unit,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
-    val tint = if (active) OnAccent else Paper
+    val tint = if (active) Paper else Paper.copy(alpha = .8f)
     Row(
         modifier.height(42.dp)
-            .then(if (active) Modifier.clip(shape).background(Accent) else Modifier.glass(shape))
+            .liquidGlass(shape, if (active) theme.first else theme.second, if (active) .85f else .2f)
             .pressable(shape, pressedScale = .95f, onClick = onClick)
             .semantics { contentDescription = description; selected = active },
         horizontalArrangement = Arrangement.Center,
@@ -2102,13 +2145,4 @@ private fun PlaylistDialog(playlists: List<LocalPlaylist>, onDismiss: () -> Unit
             }
         }
     }
-}
-
-private fun time(millis: Long): String {
-    val seconds = millis / 1000
-    val hours = seconds / 3600
-    val minutes = (seconds / 60) % 60
-    val remainder = seconds % 60
-    return if (hours > 0) String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, remainder)
-    else String.format(Locale.ROOT, "%d:%02d", minutes, remainder)
 }
