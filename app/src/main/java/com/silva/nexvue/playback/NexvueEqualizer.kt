@@ -3,7 +3,6 @@ package com.silva.nexvue.playback
 import android.content.Context
 import android.content.SharedPreferences
 import android.media.audiofx.Equalizer
-import androidx.media3.common.C
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -36,7 +35,7 @@ internal object NexvueEqualizer {
 
     fun attach(audioSessionId: Int) {
         release()
-        if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId == 0) return
+        if (audioSessionId == 0) return // 0 = sesión sin asignar
         val effect = try {
             Equalizer(0, audioSessionId)
         } catch (_: Exception) {
