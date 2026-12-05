@@ -1802,6 +1802,7 @@ private fun NowPlaying(
             val side = (maxWidth * .15f).coerceIn(52.dp, 66.dp)
             val play = side * 1.45f
             val compact = maxHeight < 700.dp
+            val segmentWidth = if (maxWidth < 360.dp) 74.dp else 86.dp
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.size(width = 40.dp, height = 5.dp).background(Color.White.copy(alpha = .32f), CircleShape))
@@ -1820,7 +1821,7 @@ private fun NowPlaying(
                                 selected = if (state.video) 1 else 0,
                                 tint = theme.first,
                                 onSelect = { index -> if ((index == 1) != state.video) player.switchMode(index == 1) },
-                                itemWidth = if (maxWidth < 360.dp) 74.dp else 86.dp,
+                                itemWidth = segmentWidth,
                             )
                         }
                     }
