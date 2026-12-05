@@ -12,7 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -28,20 +27,30 @@ import kotlin.math.roundToInt
  * de marca para el reproductor: todo sale de aquí.
  */
 internal data class ArtworkTheme(val first: Color, val second: Color, val third: Color = second) {
+    /**
+     * Versión viva de cada color: mismo tono, saturación y brillo altos. Es la luz del cristal
+     * (bordes, reflejos, brillo de botones): mezclar el color medio con negro lo volvía marrón.
+     */
+    val glow: Color get() = vivid(first)
+    val glowSecond: Color get() = vivid(second)
+    val glowThird: Color get() = vivid(third)
+
     /** Tono claro y legible sobre fondo oscuro (iconos activos, corazón, textos destacados). */
-    val accent: Color get() = lift(first, .54f)
-    val panelColor: Color get() = lerp(Panel, first, .14f)
+    val accent: Color get() = lerp(glow, Color.White, .28f)
+
+    /** Fondo de las hojas (Cola, Letra, Ecualizador): casi negro con el tinte de la portada. */
+    val panelColor: Color get() = lerp(Color(0xFF101116), glow, .13f)
 
     /** Variante clara de cada color, para relleno de progreso, visualizador y reflejos. */
-    val lightFirst: Color get() = lift(first, .28f)
-    val lightSecond: Color get() = lift(second, .28f)
-    val lightThird: Color get() = lift(third, .28f)
+    val lightFirst: Color get() = lerp(glow, Color.White, .12f)
+    val lightSecond: Color get() = lerp(glowSecond, Color.White, .12f)
+    val lightThird: Color get() = lerp(glowThird, Color.White, .12f)
 
     /** Color base del cristal: muy oscuro, teñido por la portada. */
-    val glassBase: Color get() = lerp(Ink, first, .22f)
+    val glassBase: Color get() = lerp(Ink, glow, .14f)
 
-    /** Fondo profundo para el reproductor: casi negro con el tinte de la portada. */
-    val deep: Color get() = lerp(Color(0xFF05060A), first, .10f)
+    /** Fondo profundo para el reproductor: casi negro con un leve tinte de la portada. */
+    val deep: Color get() = lerp(Color(0xFF040508), glow, .07f)
 
     fun backdrop() = Brush.verticalGradient(
         0f to lerp(Ink, first, .26f),
@@ -59,11 +68,30 @@ internal data class ArtworkTheme(val first: Color, val second: Color, val third:
     /** Degradado del progreso y del visualizador, en el orden de la portada. */
     fun spectrum(alpha: Float = 1f) = listOf(lightFirst, lightSecond, lightThird).map { it.copy(alpha = alpha) }
 
+    /**
+     * Aro de luz de la portada: los tres colores y dos vecinos del dominante en el círculo cromático,
+     * para un borde iridiscente que sigue siendo de esta portada. Cierra en el mismo color.
+     */
+    fun halo(alpha: Float = 1f) = listOf(glow, glowSecond, vivid(first, 48f), glowThird, vivid(first, -56f), glow)
+        .map { it.copy(alpha = alpha) }
+
     private companion object {
         /** Aclara hacia blanco lo justo para que el tono quede legible sobre negro. */
-        fun lift(color: Color, amount: Float): Color {
-            val lifted = lerp(color, Color.White, amount)
-            return if (lifted.luminance() < .30f) lerp(lifted, Color.White, .22f) else lifted
+        /** Mismo tono (girado [shift] grados), con saturación y brillo de luz. */
+        fun vivid(color: Color, shift: Float = 0f): Color {
+            val max = maxOf(color.red, color.green, color.blue)
+            val min = minOf(color.red, color.green, color.blue)
+            val delta = max - min
+            if (delta < .02f) return lerp(color, Color.White, .35f)
+            val hue = when (max) {
+                color.red -> (color.green - color.blue) / delta
+                color.green -> (color.blue - color.red) / delta + 2f
+                else -> (color.red - color.green) / delta + 4f
+            } * 60f
+            val source = delta / max
+            // Un gris azulado (portada neutra) sigue siendo plateado; un color real se enciende.
+            val saturation = if (source < .3f) source * .9f else source.coerceIn(.62f, .9f)
+            return Color.hsv(((hue + shift) % 360f + 360f) % 360f, saturation, if (source < .3f) .9f else 1f)
         }
     }
 }

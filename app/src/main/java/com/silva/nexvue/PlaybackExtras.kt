@@ -106,7 +106,7 @@ internal fun LyricsSheet(
             LyricsState.Failure
         }
     }
-    ModalBottomSheet(onDismissRequest = close, containerColor = theme.panelColor) {
+    ModalBottomSheet(onDismissRequest = close, containerColor = theme.panelColor, contentColor = Paper) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 20.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TrackArtwork(track, Modifier.size(48.dp), radius = 9)

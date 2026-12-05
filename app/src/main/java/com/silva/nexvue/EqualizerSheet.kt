@@ -60,14 +60,14 @@ import kotlin.math.roundToInt
 @Composable
 internal fun EqualizerSheet(theme: ArtworkTheme, close: () -> Unit) {
     val state by NexvueEqualizer.state.collectAsStateWithLifecycle()
-    ModalBottomSheet(onDismissRequest = close, containerColor = theme.panelColor) {
+    ModalBottomSheet(onDismissRequest = close, containerColor = theme.panelColor, contentColor = Paper) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Ecualizador", Modifier.weight(1f), style = LargeTitle.copy(fontSize = 28.sp, lineHeight = 33.sp))
                 if (state.available) Switch(
                     checked = state.enabled,
                     onCheckedChange = NexvueEqualizer::setEnabled,
-                    colors = SwitchDefaults.colors(checkedTrackColor = theme.first, checkedThumbColor = Paper),
+                    colors = SwitchDefaults.colors(checkedTrackColor = theme.glow, checkedThumbColor = Paper),
                     modifier = Modifier.semantics { contentDescription = "Activar ecualizador" },
                 )
             }
@@ -87,7 +87,7 @@ internal fun EqualizerSheet(theme: ArtworkTheme, close: () -> Unit) {
                         description = "Preajuste $name",
                         onClick = { NexvueEqualizer.usePreset(index) },
                         size = 38.dp,
-                        tint = if (chosen) theme.first else theme.second,
+                        tint = theme.glow,
                         modifier = Modifier.width((name.length * 9 + 34).dp),
                         shape = RoundedCornerShape(50),
                         active = chosen,
@@ -171,8 +171,8 @@ private fun BandSlider(band: NexvueEqualizer.Band, min: Int, max: Int, enabled: 
             }
             Box(
                 Modifier.offset(y = (height - knob) * (1f - fraction)).size(knob)
-                    .shadow(6.dp, CircleShape, ambientColor = theme.first, spotColor = theme.first)
-                    .liquidGlass(CircleShape, lerp(theme.lightFirst, Color.White, .5f), if (enabled) .9f else .3f),
+                    .shadow(6.dp, CircleShape, ambientColor = theme.glow, spotColor = theme.glow)
+                    .liquidGlass(CircleShape, theme.glow, if (enabled) .75f else .25f),
             )
         }
         Text(label, color = Paper.copy(alpha = .74f), fontSize = 11.sp)

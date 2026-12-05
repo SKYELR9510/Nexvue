@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -71,8 +73,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Cristal líquido: cuerpo translúcido teñido, luz refractada que se acumula abajo, reflejo especular
- * arriba y un borde de cristal que capta la luz. [strength] 0 = discreto (paneles), 1 = botón destacado.
+ * Cristal líquido: cuerpo transparente y oscuro (deja ver el fondo), luz de color [tint] que se
+ * refracta y se acumula en el borde inferior, reflejo especular arriba y un filo de cristal que pasa
+ * de blanco a la luz del color. [strength] 0 = discreto (paneles), 1 = botón principal.
+ * El color nunca se mezcla con negro (eso lo volvía marrón): solo aparece como luz.
  * Todo se calcula una vez por tamaño y color (drawWithCache), sin capas ni desenfoques costosos.
  */
 internal fun Modifier.liquidGlass(shape: Shape, tint: Color, strength: Float = .5f): Modifier = drawWithCache {
@@ -81,42 +85,69 @@ internal fun Modifier.liquidGlass(shape: Shape, tint: Color, strength: Float = .
     val w = size.width
     val h = size.height
     val body = Brush.verticalGradient(
-        0f to lerp(Color.White, tint, .35f).copy(alpha = .16f + .10f * strength),
-        .55f to tint.copy(alpha = .10f + .22f * strength),
-        1f to lerp(Color.Black, tint, .25f).copy(alpha = .38f + .10f * strength),
+        0f to Color.White.copy(alpha = .10f + .04f * strength),
+        .5f to tint.copy(alpha = .05f + .20f * strength),
+        1f to Color.Black.copy(alpha = .30f - .12f * strength),
     )
     // Refracción: la luz atraviesa el cristal y se concentra en el borde inferior.
     val caustic = Brush.radialGradient(
-        0f to lerp(tint, Color.White, .25f).copy(alpha = .30f + .30f * strength),
+        0f to tint.copy(alpha = .26f + .42f * strength),
+        .55f to tint.copy(alpha = .08f + .14f * strength),
         1f to Color.Transparent,
-        center = Offset(w * .5f, h * 1.02f),
-        radius = maxOf(w, h) * .62f,
+        center = Offset(w * .5f, h * 1.05f),
+        radius = maxOf(w, h) * .70f,
     )
     // Reflejo especular superior (óvalo suave), como una fuente de luz encima del cristal.
     val specular = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = .42f + .16f * strength),
+        0f to Color.White.copy(alpha = .34f + .14f * strength),
         1f to Color.White.copy(alpha = 0f),
         startY = h * .04f,
-        endY = h * .48f,
+        endY = h * .46f,
     )
-    val rim = Brush.linearGradient(
-        0f to Color.White.copy(alpha = .62f),
-        .45f to lerp(Color.White, tint, .55f).copy(alpha = .22f),
-        1f to lerp(tint, Color.White, .35f).copy(alpha = .55f + .25f * strength),
-        start = Offset(w * .2f, 0f),
-        end = Offset(w * .8f, h),
+    // Filo de cristal: blanco donde da la luz, del color de la portada abajo, casi invisible a los lados.
+    val rim = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = .55f),
+        .35f to Color.White.copy(alpha = .10f),
+        .7f to tint.copy(alpha = .25f + .35f * strength),
+        1f to lerp(tint, Color.White, .18f).copy(alpha = .70f + .30f * strength),
     )
-    val rimWidth = 1.1.dp.toPx() + .5.dp.toPx() * strength
-    val insetX = w * .14f
+    val rimWidth = 1.1.dp.toPx() + .7.dp.toPx() * strength
+    val insetX = w * .16f
     onDrawBehind {
         clipPath(path) {
             drawRect(body)
             drawRect(caustic)
-            drawOval(specular, topLeft = Offset(insetX, h * .04f), size = Size(w - insetX * 2, h * .44f))
+            drawOval(specular, topLeft = Offset(insetX, h * .05f), size = Size(w - insetX * 2, h * .40f))
         }
         drawPath(path, rim, style = Stroke(rimWidth))
     }
 }
+
+/**
+ * Halo de luz alrededor de una forma: varios trazos cada vez más anchos y tenues con los [colors]
+ * en barrido. Da el brillo del borde sin desenfoques (funciona igual en todos los Android).
+ */
+internal fun Modifier.glowRim(shape: Shape, colors: List<Color>, spread: Dp = 14.dp, intensity: Float = 1f): Modifier =
+    drawWithCache {
+        val brush = Brush.sweepGradient(colors, center = Offset(size.width / 2, size.height / 2))
+        val spreadPx = spread.toPx()
+        val layers = 7
+        val outlines = (0 until layers).map { i ->
+            val grow = spreadPx * i / layers
+            val grown = Size(size.width + grow * 2, size.height + grow * 2)
+            Triple(grow, Path().apply { addOutline(shape.createOutline(grown, layoutDirection, this@drawWithCache)) }, i)
+        }
+        val crisp = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
+        onDrawBehind {
+            outlines.asReversed().forEach { (grow, path, i) ->
+                translate(-grow, -grow) {
+                    drawPath(path, brush, alpha = intensity * .16f * (1f - i / layers.toFloat()),
+                        style = Stroke(spreadPx / layers * 2.2f))
+                }
+            }
+            drawPath(crisp, brush, alpha = intensity, style = Stroke(2.dp.toPx()))
+        }
+    }
 
 /** Compresión elástica al presionar: se aplasta un poco y rebota al soltar. */
 @Composable
@@ -157,14 +188,28 @@ internal fun GlassButton(
         } + if (pressed) .15f else 0f,
         tween(220), label = "Intensidad del cristal",
     )
-    val elevation by animateDpAsState(if (pressed) 4.dp else if (prominent) 18.dp else 10.dp,
-        spring(stiffness = Spring.StiffnessMediumLow), label = "Profundidad del botón")
+    // Halo de color alrededor del botón (no una sombra negra: a través del cristal se veía sucia).
+    val halo by animateFloatAsState(
+        when {
+            prominent -> if (pressed) 1f else .8f
+            active -> .45f
+            else -> 0f
+        },
+        tween(260), label = "Halo del botón",
+    )
     Box(
         modifier
             .size(size)
             .graphicsLayer { scaleX = sx; scaleY = sy }
-            .shadow(elevation, shape, clip = false,
-                ambientColor = lerp(Color.Black, tint, .35f), spotColor = lerp(Color.Black, tint, if (prominent) .8f else .45f))
+            .drawBehind {
+                if (halo > 0f) {
+                    val radius = this.size.minDimension * .82f
+                    drawCircle(Brush.radialGradient(
+                        0f to tint.copy(alpha = .42f * halo), .62f to tint.copy(alpha = .14f * halo), 1f to Color.Transparent,
+                        center = center, radius = radius,
+                    ), radius = radius)
+                }
+            }
             .liquidGlass(shape, tint, strength)
             .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics {
@@ -200,7 +245,6 @@ internal fun LiquidSegmented(
             Modifier.width(itemWidth).fillMaxHeight()
                 .offset { IntOffset((position * itemWidth.toPx()).roundToInt(), 0) }
                 .graphicsLayer { scaleX = stretch; scaleY = 1f / (1f + (stretch - 1f) * .5f) }
-                .shadow(8.dp, capsule, ambientColor = tint, spotColor = tint)
                 .liquidGlass(capsule, tint, .95f),
         )
         Row {
@@ -290,8 +334,8 @@ internal fun GlassProgressBar(
             val knobOffset = (width - knob) * fraction
             Box(
                 Modifier.offset(x = knobOffset).size(knob)
-                    .shadow(6.dp, CircleShape, ambientColor = theme.first, spotColor = theme.first)
-                    .liquidGlass(CircleShape, lerp(theme.lightFirst, Color.White, .55f), .9f),
+                    .shadow(6.dp, CircleShape, ambientColor = theme.glow, spotColor = theme.glow)
+                    .liquidGlass(CircleShape, theme.glow, .7f),
             )
         }
         val shown = if (scrub != null) (duration * fraction).toLong() else position
@@ -338,8 +382,16 @@ internal fun GlassToolbar(theme: ArtworkTheme, modifier: Modifier = Modifier, co
     val shape = RoundedCornerShape(26.dp)
     Row(
         modifier.fillMaxWidth().height(78.dp)
-            .shadow(16.dp, shape, ambientColor = theme.first, spotColor = lerp(Color.Black, theme.second, .6f))
-            .liquidGlass(shape, theme.second, .22f),
+            .liquidGlass(shape, theme.glow, .2f)
+            // Línea de luz inferior con los colores de la portada, como el filo iluminado de la maqueta.
+            .drawWithCache {
+                val line = Brush.horizontalGradient(
+                    0f to Color.Transparent, .2f to theme.glow, .5f to theme.glowSecond, .8f to theme.glowThird, 1f to Color.Transparent)
+                onDrawBehind {
+                    drawRoundRect(line, topLeft = Offset(size.width * .06f, size.height - 2.dp.toPx()),
+                        size = Size(size.width * .88f, 1.5.dp.toPx()), cornerRadius = CornerRadius(1.dp.toPx()), alpha = .85f)
+                }
+            },
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
@@ -360,13 +412,13 @@ internal fun RowScope.ToolbarItem(
         Column(
             Modifier.graphicsLayer { scaleX = sx; scaleY = sy }
                 .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
-                .padding(horizontal = 6.dp, vertical = 8.dp)
+                .padding(horizontal = 2.dp, vertical = 8.dp)
                 .semantics(mergeDescendants = true) {},
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             icon(tint)
-            Text(label, color = tint, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(label, color = tint, fontSize = 12.sp, letterSpacing = (-0.2).sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
         }
         if (showDivider) Box(
             Modifier.align(Alignment.CenterEnd).width(1.dp).height(36.dp)
