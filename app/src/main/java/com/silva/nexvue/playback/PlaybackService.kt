@@ -35,6 +35,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import com.silva.nexvue.MainActivity
 import com.silva.nexvue.NexvueApplication
+import com.silva.nexvue.data.MusicCatalog
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
@@ -49,6 +50,9 @@ class PlaybackService : MediaLibraryService() {
     private val streams = LruCache<String, Pair<Long, StreamInfo>>(16)
     private val memory by lazy { PlaybackMemory(this) }
     private var autosave: Job? = null
+    private var filling: Job? = null
+    private var lastSeed: String? = null
+    private var lastFailure = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -79,6 +83,8 @@ class PlaybackService : MediaLibraryService() {
         NexvueEqualizer.attach(player.audioSessionId)
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // Cola nueva elegida por la persona: puede volver a continuarse aunque empiece por la misma canción.
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) lastSeed = null
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, mediaItem?.isVideo() != true).build()
             }
@@ -104,6 +110,11 @@ class PlaybackService : MediaLibraryService() {
                 }
                 if (player.isPlaying && events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                     recordCurrentTrack()
+                }
+                if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED,
+                        Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) {
+                    extendQueueIfNeeded()
                 }
             }
 
@@ -143,6 +154,42 @@ class PlaybackService : MediaLibraryService() {
         session = null
         player.release()
         super.onDestroy()
+    }
+
+    /**
+     * Cola infinita: cuando quedan pocas canciones por delante, añade canciones parecidas a la que suena,
+     * priorizando los artistas que escuchas y sin repetir lo reciente. Si la cola ya terminó, sigue sola.
+     * No actúa con repetición activa ni con colas solo sin conexión.
+     */
+    private fun extendQueueIfNeeded() {
+        if (filling?.isActive == true || player.repeatMode != Player.REPEAT_MODE_OFF) return
+        val current = player.currentMediaItem ?: return
+        if (current.isOffline()) return
+        val seed = current.track() ?: return
+        if (player.upcomingIndices().size > ENDLESS_THRESHOLD || seed.url == lastSeed) return
+        if (SystemClock.elapsedRealtime() - lastFailure < 30_000) return
+        lastSeed = seed.url
+        val video = current.isVideo()
+        filling = scope.launch {
+            val related = runCatching { MusicCatalog.radio(seed) }.getOrNull()
+            val queued = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).track() }
+            val library = (application as NexvueApplication).library.state.value
+            val next = pickContinuation(related.orEmpty(), queued, library.recent, library.favorites)
+            if (next.isEmpty()) {
+                // Sin conexión o sin resultados: se reintenta más tarde con la misma canción.
+                lastSeed = null
+                lastFailure = SystemClock.elapsedRealtime()
+                return@launch
+            }
+            val ended = player.playbackState == Player.STATE_ENDED
+            val first = player.mediaItemCount
+            player.addMediaItems(next.map { it.mediaItem(video = video) })
+            if (ended) {
+                player.seekTo(first, 0L)
+                player.prepare()
+                player.play()
+            }
+        }
     }
 
     private fun recordCurrentTrack() {

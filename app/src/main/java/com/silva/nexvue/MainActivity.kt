@@ -1754,7 +1754,8 @@ private fun NowPlaying(
                 TrackRow(track, {})
                 Eyebrow("A continuación", modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
                 val upcoming = state.upcoming
-                if (upcoming.isEmpty()) Text("No hay más canciones en la cola.", color = Muted)
+                if (upcoming.isEmpty()) Text(if (state.repeatMode == Player.REPEAT_MODE_OFF && !state.offlineOnly)
+                    "Buscando canciones parecidas para seguir sonando…" else "No hay más canciones en la cola.", color = Muted)
                 LazyColumn(Modifier.heightIn(max = 370.dp)) {
                     items(upcoming) { index ->
                         val item = state.queue.getOrNull(index) ?: return@items
