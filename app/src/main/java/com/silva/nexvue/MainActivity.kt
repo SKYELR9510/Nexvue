@@ -1846,7 +1846,7 @@ private fun Back(action: () -> Unit) {
     IconButton(onClick = action) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") }
 }
 
-private fun Player.togglePlay() {
+internal fun Player.togglePlay() {
     if (isPlaying) pause() else {
         if (playbackState == Player.STATE_IDLE) prepare()
         if (playbackState == Player.STATE_ENDED) seekToDefaultPosition(currentMediaItemIndex)
@@ -1920,7 +1920,10 @@ private fun NowPlaying(
     }
     if (showTimer) SleepSheet(timer) { showTimer = false }
     if (showEqualizer) EqualizerSheet(theme) { showEqualizer = false }
-    if (showLyrics) LyricsSheet(track, duration, position, theme, state.playing, player::togglePlay, seek = { player.seekTo(it) }) { showLyrics = false }
+    if (showLyrics) FullScreenLyrics(player, track, theme, state.playing) { showLyrics = false }
+    var fullVideo by rememberSaveable { mutableStateOf(false) }
+    if (fullVideo && state.video && !state.failed) FullScreenVideo(player, track, theme, state.playing) { fullVideo = false }
+    LaunchedEffect(state.video) { if (!state.video) fullVideo = false }
     if (showQueue) {
         ModalBottomSheet(onDismissRequest = { showQueue = false }, containerColor = theme.panelColor, contentColor = Paper) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 16.dp)) {
@@ -2055,15 +2058,19 @@ private fun NowPlaying(
                 Box(Modifier.weight(1f).fillMaxWidth().padding(top = 18.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
                     val frame = RoundedCornerShape(28.dp)
                     if (state.video && !state.failed) {
-                        AndroidView(
-                            factory = { context -> PlayerView(context).apply { useController = false } },
-                            update = { it.player = player },
-                            onReset = null,
-                            onRelease = { it.player = null },
-                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                                .glowRim(frame, theme.halo(), theme.haze(), intensity = .8f)
-                                .clip(frame),
-                        )
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                            .glowRim(frame, theme.halo(), theme.haze(), intensity = .8f)
+                            .clip(frame).background(Color.Black)) {
+                            // Una sola superficie de video a la vez: en pantalla completa el video se muestra allí.
+                            if (!fullVideo) AndroidView(
+                                factory = { context -> PlayerView(context).apply { useController = false } },
+                                update = { it.player = player },
+                                onReset = null,
+                                onRelease = { it.player = null },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            FullScreenButton(theme, Modifier.align(Alignment.BottomEnd).padding(10.dp)) { fullVideo = true }
+                        }
                     } else {
                         val scale by animateFloatAsState(
                             if (state.playing || state.loading) 1f else .88f,
@@ -2258,7 +2265,7 @@ private fun PlayerSpectrum(playing: Boolean, theme: ArtworkTheme, modifier: Modi
 
 /** Reproducir ⇄ pausa: fundido cruzado breve con un leve cambio de escala, sin girar ni rebotar. */
 @Composable
-private fun PlayPauseGlyph(playing: Boolean, size: androidx.compose.ui.unit.Dp) {
+internal fun PlayPauseGlyph(playing: Boolean, size: androidx.compose.ui.unit.Dp) {
     AnimatedContent(
         targetState = playing,
         transitionSpec = {
@@ -2278,7 +2285,7 @@ private fun PlayPauseGlyph(playing: Boolean, size: androidx.compose.ui.unit.Dp) 
  * luz con los colores extraídos, bajo un velo que asegura el contraste del texto.
  */
 @Composable
-private fun PlayerBackdrop(artwork: String?, theme: ArtworkTheme) {
+internal fun PlayerBackdrop(artwork: String?, theme: ArtworkTheme) {
     val context = LocalContext.current
     Box(Modifier.fillMaxSize().background(theme.deep)) {
         if (!artwork.isNullOrBlank()) {
