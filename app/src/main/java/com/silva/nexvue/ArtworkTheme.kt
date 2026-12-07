@@ -120,8 +120,14 @@ internal fun smoothStops(colors: List<Color>, between: Int = 3, avoidWarm: Boole
     } + colors.last()
 }
 
+/** Tinte oscuro seguro: un rojo anaranjado muy oscurecido tira a sangre de toro, así que va a carmesí. */
+private fun darkTint(color: Color): Color {
+    val h = color.toHsv().h
+    return vivid(color, if (h < WARM_FROM) -(h + WARM_FROM) else 0f)
+}
+
 private fun ambientFor(palette: List<Color>): Color =
-    palette.firstOrNull { !darkensToBrown(it) }?.let(::vivid) ?: Graphite
+    palette.firstOrNull { !darkensToBrown(it) }?.let(::darkTint) ?: Graphite
 
 private fun secondAmbientFor(palette: List<Color>): Color {
     val index = palette.indexOfFirst { !darkensToBrown(it) }
@@ -129,10 +135,10 @@ private fun secondAmbientFor(palette: List<Color>): Color {
     val first = palette[index]
     val firstHue = first.toHsv().h
     palette.drop(index + 1).firstOrNull { !darkensToBrown(it) && hueDistance(it.toHsv().h, firstHue) > 24f }
-        ?.let { return vivid(it) }
+        ?.let { return darkTint(it) }
     // Un vecino del mismo tono, girando hacia el lado contrario a los cálidos.
     val shift = if (firstHue in WARM_TO..210f) 32f else -32f
-    return vivid(first, shift)
+    return darkTint(vivid(first, shift))
 }
 
 private fun hueDistance(a: Float, b: Float) = abs(a - b).let { minOf(it, 360f - it) }
