@@ -5,7 +5,9 @@ import com.silva.nexvue.playback.SleepTimer
 import com.silva.nexvue.data.DownloaderImpl
 import com.silva.nexvue.data.AppUpdater
 import com.silva.nexvue.data.AutoBackup
+import com.silva.nexvue.data.ListeningStats
 import com.silva.nexvue.data.MusicArtwork
+import com.silva.nexvue.data.MusicCharts
 import com.silva.nexvue.data.MusicLibrary
 import com.silva.nexvue.data.OfflineDownloads
 import org.schabi.newpipe.extractor.NewPipe
@@ -27,6 +29,9 @@ class NexvueApplication : Application() {
     lateinit var updater: AppUpdater
         private set
 
+    internal lateinit var stats: ListeningStats
+        private set
+
     override fun onCreate() {
         super.onCreate()
         val locale = Locale.getDefault()
@@ -37,6 +42,8 @@ class NexvueApplication : Application() {
             ContentCountry(country),
         )
         MusicArtwork.init(this)
+        MusicCharts.init(this)
+        stats = ListeningStats(this)
         library = MusicLibrary(this)
         backup = AutoBackup(this, library).also(AutoBackup::start)
         updater = AppUpdater(this)

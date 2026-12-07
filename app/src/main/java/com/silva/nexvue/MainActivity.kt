@@ -174,6 +174,12 @@ import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
 import com.silva.nexvue.data.HomeCatalog
+import com.silva.nexvue.data.AutoAlbum
+import com.silva.nexvue.data.ChartArtist
+import com.silva.nexvue.data.DailyCharts
+import com.silva.nexvue.data.MusicCharts
+import com.silva.nexvue.data.buildAutoAlbums
+import com.silva.nexvue.data.weekSeconds
 import com.silva.nexvue.data.stationTracks
 import com.silva.nexvue.data.LibraryState
 import com.silva.nexvue.data.LocalPlaylist
@@ -335,6 +341,8 @@ private fun Nexvue(
     var radioTrack by remember { mutableStateOf<Track?>(null) }
     val offline by downloads.state.collectAsStateWithLifecycle()
     val snackbars = remember { SnackbarHostState() }
+    val appContext = LocalContext.current.applicationContext
+    val stats = remember(appContext) { (appContext as NexvueApplication).stats }
     // Al abrir: si hay una versión nueva, ofrécela sin obligar a salir de la app.
     LaunchedEffect(Unit) {
         val updater = (context.applicationContext as NexvueApplication).updater
@@ -522,6 +530,33 @@ private fun Nexvue(
     val artworkTheme = rememberArtworkTheme(rememberTrackArt(playback.track))
     var pendingStation by remember { mutableStateOf<HomeStation?>(null) }
     LaunchedEffect(section) { if (section == Section.HOME) model.refreshHome() }
+    // Tendencias del día: se revisan al abrir Inicio y cada hora mientras está abierto.
+    LaunchedEffect(section) {
+        while (section == Section.HOME) {
+            MusicCharts.refresh()
+            delay(60 * 60 * 1000L)
+        }
+    }
+    val dailyCharts by MusicCharts.state.collectAsStateWithLifecycle()
+    val listening by stats.state.collectAsStateWithLifecycle()
+    val autoAlbums = remember(listening) {
+        buildAutoAlbums(listening, System.currentTimeMillis(), java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+    }
+    val weekSeconds = remember(listening) { listening.weekSeconds(System.currentTimeMillis()) }
+    var openedAlbum by remember { mutableStateOf<AutoAlbum?>(null) }
+    openedAlbum?.let { album ->
+        AutoAlbumSheet(
+            album,
+            close = { openedAlbum = null },
+            play = { index, shuffle -> openedAlbum = null; start(album.tracks, index, shuffle = shuffle) },
+            save = {
+                val name = library.saveAsPlaylist(album.title, album.tracks)
+                openedAlbum = null
+                coroutineScope.launch { snackbars.showSnackbar("Guardado en Biblioteca como «$name»") }
+            },
+            options = { optionsTrack = it },
+        )
+    }
     LaunchedEffect(section, nowPlaying, pendingStation) {
         val station = pendingStation ?: return@LaunchedEffect
         if (section != Section.HOME || nowPlaying) {
@@ -573,6 +608,10 @@ private fun Nexvue(
                         playVideo = { tracks, index -> start(tracks, index, video = true) },
                         radio = { radioTrack = it },
                         options = { optionsTrack = it },
+                        charts = dailyCharts,
+                        albums = autoAlbums,
+                        weekSeconds = weekSeconds,
+                        openAlbum = { openedAlbum = it },
                     )
                     Section.SEARCH -> Search(model, saved,
                         { tracks, index -> start(tracks, index, video = model.collection == null && model.filter == MusicFilter.VIDEOS) },
@@ -758,6 +797,10 @@ private fun Home(
     playVideo: (List<Track>, Int) -> Unit,
     radio: (Track) -> Unit,
     options: (Track) -> Unit,
+    charts: DailyCharts?,
+    albums: List<AutoAlbum>,
+    weekSeconds: Long,
+    openAlbum: (AutoAlbum) -> Unit,
 ) {
     val waiting = loadingCatalog && (catalog == null || catalog.isEmpty)
     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -767,6 +810,7 @@ private fun Home(
                 RoundControl(R.raw.nexvue_search, "Buscar", search, 42.dp)
             }
         }
+        item { Greeting(weekSeconds) }
         // Estados de ánimo: cada chip abre listas para ese momento.
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
@@ -778,6 +822,22 @@ private fun Home(
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HomeAction("Tu sesión", R.raw.nexvue_play_accent, Modifier.weight(1f), mix.isNotEmpty()) { startMix(mix) }
                 HomeAction("Descargas", R.raw.nexvue_library, Modifier.weight(1f), onClick = downloads)
+            }
+        }
+
+        // Tendencias del día en el país del teléfono: se renuevan solas cada día (y cada pocas horas).
+        val trending = charts?.trending.orEmpty()
+        val place = MusicCharts.countryName(charts?.country ?: MusicCharts.country)
+        if (trending.isNotEmpty() || (charts == null && waiting)) {
+            item {
+                ShelfHeader("Tendencias de hoy", "En $place · ${todayLabel()}",
+                    action = trending.takeIf { it.isNotEmpty() }?.let { { "Reproducir todo" to { play(trending, 0) } } })
+            }
+            item {
+                ShelfCrossfade(if (trending.isEmpty()) ShelfPhase.LOADING else ShelfPhase.READY) { current ->
+                    if (current == ShelfPhase.LOADING) TrackListSkeleton(4)
+                    else SongGrid(trending, ranked = true, play = { play(trending, it) }, options = options)
+                }
             }
         }
 
@@ -822,6 +882,16 @@ private fun Home(
             }
         }
 
+        // Álbumes que NEXVUE arma solo con lo que escuchas.
+        if (albums.isNotEmpty()) {
+            item { ShelfHeader("Hecho para ti", "Álbumes con lo que escuchas") }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(albums, key = { "auto:" + it.id }) { album -> AutoAlbumTile(album) { openAlbum(album) } }
+                }
+            }
+        }
+
         // Mixes: una radio por cada artista que escuchas, sembrada con su canción más reciente.
         val seeds = saved.recent.filter { it.artist.isNotBlank() }.distinctBy { it.artist.lowercase() }.take(8)
         if (seeds.isNotEmpty()) {
@@ -850,24 +920,40 @@ private fun Home(
             }
         }
 
-        val charts = catalog?.charts.orEmpty()
-        if (charts.isNotEmpty() || waiting) {
+        val daily = charts?.daily.orEmpty()
+        val top = daily.ifEmpty { catalog?.charts.orEmpty() }
+        if (top.isNotEmpty() || waiting) {
             item {
-                ShelfHeader("Éxitos del momento", "Lo más escuchado",
-                    action = charts.takeIf { it.isNotEmpty() }?.let { { "Reproducir todo" to { play(charts, 0) } } })
+                ShelfHeader(if (daily.isNotEmpty()) "Top del día" else "Éxitos del momento",
+                    if (daily.isNotEmpty()) "Lo más visto hoy en $place" else "Lo más escuchado",
+                    action = top.takeIf { it.isNotEmpty() }?.let { { "Reproducir todo" to { play(top, 0) } } })
             }
             item {
-                ShelfCrossfade(if (charts.isEmpty()) ShelfPhase.LOADING else ShelfPhase.READY) { current ->
+                ShelfCrossfade(if (top.isEmpty()) ShelfPhase.LOADING else ShelfPhase.READY) { current ->
                     if (current == ShelfPhase.LOADING) TrackListSkeleton(4)
-                    else SongGrid(charts, ranked = true, play = { play(charts, it) }, options = options)
+                    else SongGrid(top, ranked = true, play = { play(top, it) }, options = options)
                 }
             }
         }
 
-        item { ShelfHeader("Artistas populares", "Descubre") }
-        item {
-            CollectionRail(catalog?.artists.orEmpty(), loadingCatalog, true, "Buscar artistas", reload,
-                { discover("pop latino", MusicFilter.ARTISTS) }, { openCollection(it, MusicFilter.ARTISTS) })
+        val risingArtists = charts?.artists.orEmpty()
+        if (risingArtists.isNotEmpty()) {
+            item { ShelfHeader("Artistas en tendencia", "Los más escuchados hoy en $place") }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(risingArtists, key = { "rising:" + it.url }) { artist ->
+                        ChartArtistTile(artist) {
+                            openCollection(MusicResult.Collection(artist.name, artist.url, true, artist.artwork), MusicFilter.ARTISTS)
+                        }
+                    }
+                }
+            }
+        } else {
+            item { ShelfHeader("Artistas populares", "Descubre") }
+            item {
+                CollectionRail(catalog?.artists.orEmpty(), loadingCatalog, true, "Buscar artistas", reload,
+                    { discover("pop latino", MusicFilter.ARTISTS) }, { openCollection(it, MusicFilter.ARTISTS) })
+            }
         }
 
         val releases = catalog?.releases.orEmpty()
@@ -919,6 +1005,131 @@ private fun Home(
 
         item { ShelfHeader("Selección Nexvue", "Para cada momento") }
         item { EditorialMixes(discover) }
+    }
+}
+
+private fun todayLabel(): String =
+    java.text.SimpleDateFormat("EEEE d 'de' MMMM", java.util.Locale("es")).format(java.util.Date())
+
+/** Saludo según la hora y cuánto escuchaste esta semana. */
+@Composable
+private fun Greeting(weekSeconds: Long) {
+    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    val hello = when (hour) {
+        in 5..11 -> "Buenos días"
+        in 12..18 -> "Buenas tardes"
+        else -> "Buenas noches"
+    }
+    val minutes = weekSeconds / 60
+    val detail = when {
+        minutes < 1 -> "Lo más popular de hoy, renovado cada día"
+        minutes < 60 -> "Esta semana escuchaste $minutes min de música"
+        else -> "Esta semana escuchaste ${minutes / 60} h ${minutes % 60} min de música"
+    }
+    Column(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+        Text(hello, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp, color = Paper)
+        Text(detail, color = Muted, fontSize = 13.sp)
+    }
+}
+
+/** Artista de la clasificación del día con su puesto y si sube o baja. */
+@Composable
+private fun ChartArtistTile(artist: ChartArtist, open: () -> Unit) {
+    Column(
+        Modifier.width(118.dp).pressable(RoundedCornerShape(12.dp), pressedScale = .96f, onClick = open),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Artwork(artist.artwork, Modifier.fillMaxWidth().aspectRatio(1f), radius = 80)
+        Row(Modifier.padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("${artist.rank}", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Paper)
+            val (mark, tone) = when (artist.movement) {
+                1 -> "▲" to Color(0xFF3DDC97)
+                -1 -> "▼" to Color(0xFFFF5C7A)
+                else -> "•" to Muted
+            }
+            Text(mark, color = tone, fontSize = 11.sp)
+        }
+        Text(artist.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    }
+}
+
+/** Portada de álbum automático: collage 2×2 con sus primeras canciones. */
+@Composable
+private fun AutoAlbumCover(album: AutoAlbum, modifier: Modifier) {
+    val covers = remember(album) { album.tracks.distinctBy { it.artwork }.take(4) }
+    Box(modifier.clip(RoundedCornerShape(10.dp)).background(Panel)) {
+        if (covers.size < 4) {
+            covers.firstOrNull()?.let { TrackArtwork(it, Modifier.fillMaxSize(), radius = 0) }
+        } else Column(Modifier.fillMaxSize()) {
+            covers.chunked(2).forEach { pair ->
+                Row(Modifier.weight(1f)) {
+                    pair.forEach { TrackArtwork(it, Modifier.weight(1f).fillMaxHeight(), radius = 0) }
+                }
+            }
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Ink.copy(alpha = .88f))))
+        Text(album.title, Modifier.align(Alignment.BottomStart).padding(10.dp), color = Paper, fontSize = 16.sp,
+            lineHeight = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp, maxLines = 2,
+            overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun AutoAlbumTile(album: AutoAlbum, open: () -> Unit) {
+    Column(Modifier.width(156.dp).pressable(RoundedCornerShape(12.dp), pressedScale = .96f, onClick = open)) {
+        AutoAlbumCover(album, Modifier.fillMaxWidth().aspectRatio(1f))
+        Text(album.subtitle, Modifier.padding(top = 6.dp), color = Muted, fontSize = 13.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
+        Text("${album.tracks.size} canciones", color = Faint, fontSize = 12.sp)
+    }
+}
+
+/** Hoja de un álbum automático: escuchar, mezclar o guardarlo en tu biblioteca. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AutoAlbumSheet(
+    album: AutoAlbum,
+    close: () -> Unit,
+    play: (Int, Boolean) -> Unit,
+    save: () -> Unit,
+    options: (Track) -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = close, containerColor = Panel, contentColor = Paper) {
+        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 18.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    AutoAlbumCover(album, Modifier.size(112.dp))
+                    Column(Modifier.weight(1f)) {
+                        Eyebrow("Álbum automático")
+                        Text(album.title, style = Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("${album.subtitle} · ${album.tracks.size} canciones", color = Muted, fontSize = 13.sp)
+                    }
+                }
+            }
+            item {
+                Row(Modifier.padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HomeAction("Reproducir", R.raw.nexvue_play_accent, Modifier.weight(1f)) { play(0, false) }
+                    HomeAction("Aleatorio", R.raw.nexvue_wave, Modifier.weight(1f)) { play(0, true) }
+                }
+                TextButton(onClick = save) { Text("Guardar en Biblioteca", color = Accent) }
+            }
+            itemsIndexed(album.tracks, key = { _, track -> "album:" + track.url }) { index, track ->
+                Row(
+                    Modifier.fillMaxWidth().height(60.dp)
+                        .pressable(RoundedCornerShape(10.dp), pressedScale = .985f) { play(index, false) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TrackArtwork(track, Modifier.size(48.dp), radius = 6)
+                    TrackText(track, Modifier.weight(1f))
+                    IconPress("Opciones de la canción", { options(track) }, 38.dp) {
+                        FigmaIcon(R.raw.nexvue_more, null, 19.dp, tint = Muted)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -999,8 +1210,8 @@ private fun ShelfTile(
 }
 
 private val mixTones = listOf(
-    Color(0xFF7A3B2E), Color(0xFF3E4F7A), Color(0xFF2F6A55), Color(0xFF6B3F72),
-    Color(0xFF7A6630), Color(0xFF2E5F73), Color(0xFF73304A), Color(0xFF4A6A2E),
+    Color(0xFF7A2E55), Color(0xFF3E4F7A), Color(0xFF2F6A55), Color(0xFF6B3F72),
+    Color(0xFF2E6A7A), Color(0xFF2E5F73), Color(0xFF73304A), Color(0xFF4A6A2E),
 )
 
 @Composable
@@ -1042,10 +1253,10 @@ private fun VideoTile(track: Track, open: () -> Unit) {
 private data class HomeStation(val title: String, val query: String, val tone: Color)
 
 private val homeStations = listOf(
-    HomeStation("Latino actual", "pop latino éxitos playlist", Color(0xFF693420)),
+    HomeStation("Latino actual", "pop latino éxitos playlist", Color(0xFF6A2050)),
     HomeStation("Salsa", "salsa éxitos playlist", Color(0xFF544565)),
     HomeStation("Cumbia peruana", "cumbia peruana éxitos playlist", Color(0xFF305740)),
-    HomeStation("Rock en español", "rock en español éxitos playlist", Color(0xFF51363A)),
+    HomeStation("Rock en español", "rock en español éxitos playlist", Color(0xFF4A2F5E)),
     HomeStation("Electrónica", "electrónica dance éxitos playlist", Color(0xFF294A6A)),
 )
 

@@ -50,6 +50,8 @@ class PlaybackService : MediaLibraryService() {
     private val streams = LruCache<String, Pair<Long, StreamInfo>>(16)
     private val memory by lazy { PlaybackMemory(this) }
     private var autosave: Job? = null
+    /** Segundos escuchados de la canción actual; a los 30 s cuenta como reproducción en tus estadísticas. */
+    private var heard = 0
     private var filling: Job? = null
     private var lastSeed: String? = null
     private var lastFailure = 0L
@@ -85,6 +87,7 @@ class PlaybackService : MediaLibraryService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 // Cola nueva elegida por la persona: puede volver a continuarse aunque empiece por la misma canción.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) lastSeed = null
+                heard = 0
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, mediaItem?.isVideo() != true).build()
             }
@@ -97,6 +100,7 @@ class PlaybackService : MediaLibraryService() {
                     while (isActive) {
                         delay(10_000)
                         memory.save(player)
+                        countListening(10)
                     }
                 } else null
             }
@@ -190,6 +194,14 @@ class PlaybackService : MediaLibraryService() {
                 player.play()
             }
         }
+    }
+
+    private fun countListening(seconds: Int) {
+        val stats = (application as NexvueApplication).stats
+        stats.listened(seconds.toLong())
+        val before = heard
+        heard += seconds
+        if (before < 30 && heard >= 30) player.currentMediaItem?.track()?.let { stats.play(it) }
     }
 
     private fun recordCurrentTrack() {

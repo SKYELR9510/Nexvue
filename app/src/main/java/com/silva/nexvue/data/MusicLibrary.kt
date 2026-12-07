@@ -62,6 +62,19 @@ class MusicLibrary(context: Context) {
 
     fun createPlaylist(name: String): Boolean = renamePlaylist(null, name)
 
+    /** Guarda [tracks] como una lista nueva; si el nombre ya existe, usa «Nombre (2)», «Nombre (3)»… */
+    fun saveAsPlaylist(name: String, tracks: List<Track>): String {
+        val base = name.trim().take(70).ifBlank { "Mi lista" }
+        var title = base
+        change { library ->
+            val taken = library.playlists.map { it.name.lowercase() }.toSet()
+            var n = 2
+            while (title.lowercase() in taken) title = "$base (${n++})"
+            library.copy(playlists = library.playlists + LocalPlaylist(title, tracks.distinctBy(Track::url)))
+        }
+        return title
+    }
+
     fun renamePlaylist(original: String?, name: String): Boolean {
         val title = name.trim()
         if (title.isEmpty() || title.length > 80) return false
