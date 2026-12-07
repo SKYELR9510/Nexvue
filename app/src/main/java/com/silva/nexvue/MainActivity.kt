@@ -1087,7 +1087,7 @@ private fun AutoAlbumTile(album: AutoAlbum, open: () -> Unit) {
 }
 
 /** Hoja de un álbum automático: escuchar, mezclar o guardarlo en tu biblioteca. */
-@OptIn(ExperimentalMaterial3Api::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AutoAlbumSheet(
     album: AutoAlbum,
