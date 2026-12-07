@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -79,7 +79,7 @@ import kotlin.math.roundToInt
  * El color nunca se mezcla con negro (eso lo volvía marrón): solo aparece como luz.
  * Todo se calcula una vez por tamaño y color (drawWithCache), sin capas ni desenfoques costosos.
  */
-internal fun Modifier.liquidGlass(shape: Shape, tint: Color, strength: Float = .5f): Modifier = drawWithCache {
+internal fun Modifier.liquidGlass(shape: Shape, tint: Color, strength: Float = .5f, edge: Color = tint): Modifier = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
     val path = Path().apply { addOutline(outline) }
     val w = size.width
@@ -108,8 +108,8 @@ internal fun Modifier.liquidGlass(shape: Shape, tint: Color, strength: Float = .
     val rim = Brush.verticalGradient(
         0f to Color.White.copy(alpha = .55f),
         .35f to Color.White.copy(alpha = .10f),
-        .7f to tint.copy(alpha = .25f + .35f * strength),
-        1f to lerp(tint, Color.White, .18f).copy(alpha = .70f + .30f * strength),
+        .7f to edge.copy(alpha = .30f + .35f * strength),
+        1f to lerp(edge, Color.White, .18f).copy(alpha = .80f + .20f * strength),
     )
     val rimWidth = 1.1.dp.toPx() + .7.dp.toPx() * strength
     val insetX = w * .16f
@@ -127,9 +127,17 @@ internal fun Modifier.liquidGlass(shape: Shape, tint: Color, strength: Float = .
  * Halo de luz alrededor de una forma: varios trazos cada vez más anchos y tenues con los [colors]
  * en barrido. Da el brillo del borde sin desenfoques (funciona igual en todos los Android).
  */
-internal fun Modifier.glowRim(shape: Shape, colors: List<Color>, spread: Dp = 14.dp, intensity: Float = 1f): Modifier =
+internal fun Modifier.glowRim(
+    shape: Shape,
+    colors: List<Color>,
+    haze: List<Color> = colors,
+    spread: Dp = 14.dp,
+    intensity: Float = 1f,
+): Modifier =
     drawWithCache {
         val brush = Brush.sweepGradient(colors, center = Offset(size.width / 2, size.height / 2))
+        // La bruma exterior usa tintes que no se vuelven marrones al atenuarse sobre negro.
+        val mist = Brush.sweepGradient(haze, center = Offset(size.width / 2, size.height / 2))
         val spreadPx = spread.toPx()
         val layers = 7
         val outlines = (0 until layers).map { i ->
@@ -141,7 +149,7 @@ internal fun Modifier.glowRim(shape: Shape, colors: List<Color>, spread: Dp = 14
         onDrawBehind {
             outlines.asReversed().forEach { (grow, path, i) ->
                 translate(-grow, -grow) {
-                    drawPath(path, brush, alpha = intensity * .16f * (1f - i / layers.toFloat()),
+                    drawPath(path, if (i == 0) brush else mist, alpha = intensity * .16f * (1f - i / layers.toFloat()),
                         style = Stroke(spreadPx / layers * 2.2f))
                 }
             }
@@ -173,6 +181,7 @@ internal fun GlassButton(
     prominent: Boolean = false,
     active: Boolean = false,
     selected: Boolean? = null,
+    edge: Color = tint,
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -210,7 +219,7 @@ internal fun GlassButton(
                     ), radius = radius)
                 }
             }
-            .liquidGlass(shape, tint, strength)
+            .liquidGlass(shape, tint, strength, edge)
             .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = description
@@ -232,6 +241,7 @@ internal fun LiquidSegmented(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     itemWidth: Dp = 88.dp,
+    edge: Color = tint,
 ) {
     val position by animateFloatAsState(selected.toFloat(), spring(dampingRatio = .68f, stiffness = 380f),
         label = "Posición del selector")
@@ -239,13 +249,13 @@ internal fun LiquidSegmented(
     val capsule = RoundedCornerShape(50)
     Box(
         modifier.height(42.dp).width(itemWidth * options.size + 6.dp)
-            .liquidGlass(capsule, tint, .12f).padding(3.dp),
+            .liquidGlass(capsule, tint, .12f, edge).padding(3.dp),
     ) {
         Box(
             Modifier.width(itemWidth).fillMaxHeight()
                 .offset { IntOffset((position * itemWidth.toPx()).roundToInt(), 0) }
                 .graphicsLayer { scaleX = stretch; scaleY = 1f / (1f + (stretch - 1f) * .5f) }
-                .liquidGlass(capsule, tint, .95f),
+                .liquidGlass(capsule, tint, .95f, edge),
         )
         Row {
             options.forEachIndexed { index, label ->
@@ -323,9 +333,6 @@ internal fun GlassProgressBar(
                 val filled = size.width * fraction
                 if (filled > 0f) {
                     val fill = Brush.horizontalGradient(colors, endX = size.width)
-                    // Halo suave del relleno, sin neón.
-                    drawRoundRect(fill, topLeft = Offset(0f, -size.height * .35f),
-                        size = Size(filled, size.height * 1.7f), cornerRadius = CornerRadius(size.height), alpha = .22f)
                     drawRoundRect(fill, size = Size(filled, size.height), cornerRadius = radius)
                     drawRoundRect(Brush.verticalGradient(0f to Color.White.copy(alpha = .45f), .6f to Color.Transparent),
                         size = Size(filled, size.height * .55f), cornerRadius = radius)
@@ -334,8 +341,9 @@ internal fun GlassProgressBar(
             val knobOffset = (width - knob) * fraction
             Box(
                 Modifier.offset(x = knobOffset).size(knob)
-                    .shadow(6.dp, CircleShape, ambientColor = theme.glow, spotColor = theme.glow)
-                    .liquidGlass(CircleShape, theme.glow, .7f),
+                    .shadow(5.dp, CircleShape, ambientColor = theme.ambient, spotColor = theme.ambient)
+                    .background(lerp(theme.lightFirst, Color.White, .62f), CircleShape)
+                    .liquidGlass(CircleShape, Color.White, .6f, edge = theme.glow),
             )
         }
         val shown = if (scrub != null) (duration * fraction).toLong() else position
@@ -370,60 +378,9 @@ internal fun SpectrumBars(levels: () -> FloatArray, theme: ArtworkTheme, modifie
                 topLeft = Offset(index * slot + (slot - bar) / 2, size.height - height),
                 size = Size(bar, height),
                 cornerRadius = CornerRadius(bar / 2),
-                alpha = .55f + .45f * value.coerceIn(0f, 1f),
+                alpha = .82f + .18f * value.coerceIn(0f, 1f),
             )
         }
-    }
-}
-
-/** Barra flotante de cristal con separadores finos: Letra, Temporizador, Cola, Ecualizador. */
-@Composable
-internal fun GlassToolbar(theme: ArtworkTheme, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    val shape = RoundedCornerShape(26.dp)
-    Row(
-        modifier.fillMaxWidth().height(78.dp)
-            .liquidGlass(shape, theme.glow, .2f)
-            // Línea de luz inferior con los colores de la portada, como el filo iluminado de la maqueta.
-            .drawWithCache {
-                val line = Brush.horizontalGradient(
-                    0f to Color.Transparent, .2f to theme.glow, .5f to theme.glowSecond, .8f to theme.glowThird, 1f to Color.Transparent)
-                onDrawBehind {
-                    drawRoundRect(line, topLeft = Offset(size.width * .06f, size.height - 2.dp.toPx()),
-                        size = Size(size.width * .88f, 1.5.dp.toPx()), cornerRadius = CornerRadius(1.dp.toPx()), alpha = .85f)
-                }
-            },
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
-}
-
-@Composable
-internal fun RowScope.ToolbarItem(
-    label: String,
-    tint: Color,
-    showDivider: Boolean,
-    onClick: () -> Unit,
-    icon: @Composable (Color) -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val (sx, sy) = rememberSquish(pressed)
-    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-        Column(
-            Modifier.graphicsLayer { scaleX = sx; scaleY = sy }
-                .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
-                .padding(horizontal = 2.dp, vertical = 8.dp)
-                .semantics(mergeDescendants = true) {},
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            icon(tint)
-            Text(label, color = tint, fontSize = 12.sp, letterSpacing = (-0.2).sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
-        }
-        if (showDivider) Box(
-            Modifier.align(Alignment.CenterEnd).width(1.dp).height(36.dp)
-                .liquidGlass(RoundedCornerShape(1.dp), Color.White, 0f),
-        )
     }
 }
 

@@ -3,6 +3,7 @@ package com.silva.nexvue
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -87,7 +88,8 @@ internal fun EqualizerSheet(theme: ArtworkTheme, close: () -> Unit) {
                         description = "Preajuste $name",
                         onClick = { NexvueEqualizer.usePreset(index) },
                         size = 38.dp,
-                        tint = theme.glow,
+                        tint = theme.ambient,
+                        edge = theme.glow,
                         modifier = Modifier.width((name.length * 9 + 34).dp),
                         shape = RoundedCornerShape(50),
                         active = chosen,
@@ -155,7 +157,7 @@ private fun BandSlider(band: NexvueEqualizer.Band, min: Int, max: Int, enabled: 
             contentAlignment = Alignment.TopCenter,
         ) {
             val height = maxHeight
-            val colors = theme.spectrum(if (enabled) 1f else .45f)
+            val colors = if (enabled) theme.spectrum() else listOf(Graphite, Graphite)
             Canvas(Modifier.width(8.dp).height(height)) {
                 val radius = CornerRadius(size.width / 2)
                 drawRoundRect(Color.White.copy(alpha = .10f), cornerRadius = radius)
@@ -171,8 +173,9 @@ private fun BandSlider(band: NexvueEqualizer.Band, min: Int, max: Int, enabled: 
             }
             Box(
                 Modifier.offset(y = (height - knob) * (1f - fraction)).size(knob)
-                    .shadow(6.dp, CircleShape, ambientColor = theme.glow, spotColor = theme.glow)
-                    .liquidGlass(CircleShape, theme.glow, if (enabled) .75f else .25f),
+                    .shadow(6.dp, CircleShape, ambientColor = theme.ambient, spotColor = theme.ambient)
+                    .background(lerp(theme.lightFirst, Color.White, .62f).copy(alpha = if (enabled) 1f else .5f), CircleShape)
+                    .liquidGlass(CircleShape, Color.White, if (enabled) .6f else .2f, edge = theme.glow),
             )
         }
         Text(label, color = Paper.copy(alpha = .74f), fontSize = 11.sp)

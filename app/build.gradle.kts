@@ -12,8 +12,8 @@ android {
         applicationId = "com.silva.nexvue"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "1.0.1"
+        versionCode = 27
+        versionName = "1.1.0"
         manifestPlaceholders["nexvueLabel"] = "Nexvue"
     }
 

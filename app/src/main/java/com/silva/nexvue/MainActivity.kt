@@ -665,7 +665,7 @@ private fun NexvueDock(
             val shape = RoundedCornerShape(16.dp)
             Box(
                 Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth()
-                    .darkGlass(shape, lerp(Panel, theme.first, .16f))
+                    .darkGlass(shape, lerp(Panel, theme.ambient, .16f))
                     .pressable(shape, pressedScale = .985f, onClick = openPlayer),
             ) {
                 Row(Modifier.height(62.dp).padding(start = 8.dp, end = 4.dp),
@@ -1667,6 +1667,7 @@ private fun NowPlaying(
     val deadline by timer.deadline.collectAsStateWithLifecycle()
     var showQueue by rememberSaveable { mutableStateOf(false) }
     var showEqualizer by rememberSaveable { mutableStateOf(false) }
+    val equalizer by NexvueEqualizer.state.collectAsStateWithLifecycle()
     var position by remember(player) { mutableStateOf(0L) }
     var duration by remember(player) { mutableStateOf(0L) }
     LaunchedEffect(player, track) {
@@ -1688,6 +1689,14 @@ private fun NowPlaying(
                     }
                 }
                 Spacer(Modifier.height(10.dp))
+                MenuRow(Icons.Outlined.Timer, "Temporizador", if (deadline != null) "Activo · la música se detendrá sola"
+                    else "Detener la música más tarde", theme, highlighted = deadline != null) {
+                    showControls = false; showTimer = true
+                }
+                MenuRow(Icons.Outlined.Tune, "Ecualizador", if (equalizer.enabled) "Activado" else "Ajusta graves y agudos",
+                    theme, highlighted = equalizer.enabled, rotateIcon = true) {
+                    showControls = false; showEqualizer = true
+                }
                 DetailRow(R.raw.nexvue_plus, "Guardar en una lista") { showControls = false; add() }
                 DetailRow(R.raw.nexvue_library, if (downloaded) "Ver descarga" else "Descargar audio",
                     if (downloaded) "Disponible sin conexión" else null) { showControls = false; download() }
@@ -1778,7 +1787,6 @@ private fun NowPlaying(
     // que conserva la velocidad del dedo.
     var drag by remember { mutableFloatStateOf(0f) }
     val dismissAt = with(LocalDensity.current) { 140.dp.toPx() }
-    val equalizer by NexvueEqualizer.state.collectAsStateWithLifecycle()
     Box(
         modifier
             .offset { IntOffset(0, drag.roundToInt()) }
@@ -1804,29 +1812,32 @@ private fun NowPlaying(
             val compact = maxHeight < 700.dp
             val segmentWidth = if (maxWidth < 360.dp) 74.dp else 86.dp
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(width = 40.dp, height = 5.dp).background(Color.White.copy(alpha = .32f), CircleShape))
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GlassButton("Minimizar reproductor", back, 46.dp, theme.glow) {
-                        FigmaIcon(R.raw.nexvue_down, null, 22.dp)
-                    }
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconPress("Minimizar reproductor", back, 48.dp) { FigmaIcon(R.raw.nexvue_down, null, 26.dp) }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         if (state.offlineOnly) {
                             Text("Sin conexión · Solo audio", color = Paper, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.liquidGlass(CircleShape, theme.glow, .2f).padding(horizontal = 14.dp, vertical = 9.dp))
+                                modifier = Modifier.liquidGlass(CircleShape, theme.ambient, .2f, theme.glow).padding(horizontal = 14.dp, vertical = 9.dp))
                         } else {
                             LiquidSegmented(
                                 options = listOf("Audio", "Video"),
                                 selected = if (state.video) 1 else 0,
-                                tint = theme.glow,
+                                tint = theme.ambient,
                                 onSelect = { index -> if ((index == 1) != state.video) player.switchMode(index == 1) },
                                 itemWidth = segmentWidth,
+                                edge = theme.glow,
                             )
                         }
                     }
-                    GlassButton("Más controles", { showControls = true }, 46.dp, theme.glow) {
-                        FigmaIcon(R.raw.nexvue_more, null, 20.dp)
+                    Box {
+                        IconPress("Más controles: temporizador, ecualizador y más", { showControls = true }, 48.dp) {
+                            FigmaIcon(R.raw.nexvue_more, null, 24.dp)
+                        }
+                        // Punto discreto cuando el temporizador o el ecualizador están activos.
+                        if (deadline != null || equalizer.enabled) Box(
+                            Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(7.dp)
+                                .background(theme.accent, CircleShape),
+                        )
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth().padding(top = 18.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
@@ -1838,7 +1849,7 @@ private fun NowPlaying(
                             onReset = null,
                             onRelease = { it.player = null },
                             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                                .glowRim(frame, theme.halo(), intensity = .8f)
+                                .glowRim(frame, theme.halo(), theme.haze(), intensity = .8f)
                                 .clip(frame),
                         )
                     } else {
@@ -1886,8 +1897,8 @@ private fun NowPlaying(
                                 }
                                 .graphicsLayer { scaleX = scale; scaleY = scale }
                                 // Aro de luz iridiscente con los colores de la portada; se enciende más al sonar.
-                                .glowRim(frame, theme.halo(), spread = 16.dp, intensity = glowLevel)
-                                .shadow(lift, frame, ambientColor = theme.glow, spotColor = theme.glow),
+                                .glowRim(frame, theme.halo(), theme.haze(), spread = 16.dp, intensity = glowLevel)
+                                .shadow(lift, frame, ambientColor = theme.ambient, spotColor = theme.ambient),
                         ) {
                             Artwork(art, Modifier.fillMaxSize(), radius = 28, loading = art == null)
                             // Reflejo de cristal arriba y filo blanco fino sobre la imagen.
@@ -1902,14 +1913,15 @@ private fun NowPlaying(
                             )
                             if (state.loading) Box(
                                 Modifier.align(Alignment.BottomEnd).padding(12.dp).size(36.dp)
-                                    .liquidGlass(CircleShape, theme.glow, .5f),
+                                    .liquidGlass(CircleShape, theme.ambient, .5f, theme.glow),
                                 contentAlignment = Alignment.Center,
                             ) { CircularProgressIndicator(Modifier.size(18.dp), color = Paper, strokeWidth = 2.dp) }
                         }
                     }
                 }
+                // Visualizador discreto: más angosto que la portada, centrado bajo ella.
                 if (!state.video) PlayerSpectrum(state.playing, theme,
-                    Modifier.fillMaxWidth().height(if (compact) 26.dp else 38.dp).padding(horizontal = 6.dp))
+                    Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(.76f).height(if (compact) 24.dp else 32.dp))
                 Row(Modifier.fillMaxWidth().padding(top = if (compact) 8.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(track.shownTitle, Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1800),
@@ -1931,9 +1943,9 @@ private fun NowPlaying(
                     }
                     GlassButton(
                         if (marked) "Quitar de favoritos" else "Guardar en favoritos", favorite, 50.dp,
-                        theme.glow,
+                        theme.ambient,
                         Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value },
-                        shape = RoundedCornerShape(16.dp), active = marked, selected = marked,
+                        shape = RoundedCornerShape(16.dp), active = marked, selected = marked, edge = theme.glow,
                     ) {
                         if (marked) Icon(Icons.Default.Favorite, null, Modifier.size(22.dp), tint = theme.accent)
                         else FigmaIcon(R.raw.nexvue_heart, null, 22.dp)
@@ -1948,15 +1960,16 @@ private fun NowPlaying(
                     GlassButton(
                         if (state.shuffle) "Desactivar aleatorio" else "Activar aleatorio",
                         { player.shuffleModeEnabled = !state.shuffle }, side,
-                        theme.glow, active = state.shuffle, selected = state.shuffle,
+                        theme.ambient, active = state.shuffle, selected = state.shuffle, edge = theme.glow,
                     ) { Icon(Icons.Outlined.Shuffle, null, Modifier.size(side * .4f), tint = if (state.shuffle) Paper else off) }
-                    GlassButton("Anterior", player::seekToPrevious, side, theme.glow) {
+                    GlassButton("Anterior", player::seekToPrevious, side, theme.ambient, edge = theme.glow) {
                         FigmaIcon(R.raw.nexvue_prev, null, side * .46f)
                     }
-                    GlassButton(if (state.playing) "Pausar" else "Reproducir", player::togglePlay, play, theme.glow, prominent = true) {
+                    GlassButton(if (state.playing) "Pausar" else "Reproducir", player::togglePlay, play, theme.ambient,
+                        prominent = true, edge = theme.glow) {
                         PlayPauseGlyph(state.playing, play * .42f)
                     }
-                    GlassButton("Siguiente", player::seekToNext, side, theme.glow) {
+                    GlassButton("Siguiente", player::seekToNext, side, theme.ambient, edge = theme.glow) {
                         FigmaIcon(R.raw.nexvue_next, null, side * .46f)
                     }
                     val repeating = state.repeatMode != Player.REPEAT_MODE_OFF
@@ -1973,14 +1986,14 @@ private fun NowPlaying(
                                 else -> Player.REPEAT_MODE_OFF
                             }
                         },
-                        side, theme.glow, active = repeating, selected = repeating,
+                        side, theme.ambient, active = repeating, selected = repeating, edge = theme.glow,
                     ) {
                         Icon(if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
                             null, Modifier.size(side * .4f), tint = if (repeating) Paper else off)
                     }
                 }
                 if (state.failed) {
-                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).liquidGlass(RoundedCornerShape(16.dp), theme.glow, .3f)
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).liquidGlass(RoundedCornerShape(16.dp), theme.ambient, .3f, theme.glow)
                         .padding(start = 14.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(if (state.video) "No se pudo reproducir el video. Prueba Audio."
@@ -1989,21 +2002,14 @@ private fun NowPlaying(
                         TextButton(onClick = { player.prepare(); player.play() }) { Text("Reintentar", color = theme.accent) }
                     }
                 }
-                GlassToolbar(theme, Modifier.padding(top = 2.dp, bottom = 10.dp)) {
-                    val idle = Paper.copy(alpha = .86f)
-                    ToolbarItem("Letra", idle, showDivider = true, onClick = { showLyrics = true }) { tint ->
-                        Icon(Icons.Outlined.Lyrics, null, Modifier.size(24.dp), tint = tint)
+                // Letra y Cola: iconos mínimos, sin etiquetas, en los extremos (lo demás vive en ⋮).
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    IconPress("Letra", { showLyrics = true }, 52.dp) {
+                        Icon(Icons.Outlined.Lyrics, null, Modifier.size(28.dp), tint = Paper.copy(alpha = .9f))
                     }
-                    ToolbarItem("Temporizador", if (deadline != null) theme.accent else idle, showDivider = true,
-                        onClick = { showTimer = true }) { tint ->
-                        Icon(Icons.Outlined.Timer, null, Modifier.size(24.dp), tint = tint)
-                    }
-                    ToolbarItem("Cola", idle, showDivider = true, onClick = { showQueue = true }) { tint ->
-                        FigmaIcon(R.raw.nexvue_queue, null, 24.dp, tint = tint)
-                    }
-                    ToolbarItem("Ecualizador", if (equalizer.enabled) theme.accent else idle, showDivider = false,
-                        onClick = { showEqualizer = true }) { tint ->
-                        Icon(Icons.Outlined.Tune, null, Modifier.size(24.dp).rotate(90f), tint = tint)
+                    IconPress("Cola", { showQueue = true }, 52.dp) {
+                        FigmaIcon(R.raw.nexvue_queue, null, 28.dp, tint = Paper.copy(alpha = .9f))
                     }
                 }
             }
@@ -2082,16 +2088,47 @@ private fun PlayerBackdrop(artwork: String?, theme: ArtworkTheme) {
                 radius = size.maxDimension * radius,
                 center = androidx.compose.ui.geometry.Offset(size.width * x, size.height * y),
             )
-            blob(theme.glow, -.05f, .30f, .42f, .34f)
-            blob(theme.glowSecond, 1.05f, .22f, .38f, .26f)
-            blob(theme.glowThird, 1.0f, .72f, .40f, .26f)
-            blob(theme.glow, .05f, .92f, .40f, .22f)
+            // Solo tintes seguros: un naranja o dorado atenuado sobre negro se vería marrón.
+            blob(theme.ambient, -.05f, .30f, .45f, .36f)
+            blob(theme.ambientSecond, 1.05f, .20f, .40f, .30f)
+            blob(theme.ambientSecond, 1.0f, .74f, .42f, .26f)
+            blob(theme.ambient, .02f, .94f, .42f, .26f)
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             0f to Color.Black.copy(alpha = .30f),
             .5f to Color.Black.copy(alpha = .40f),
             1f to Color.Black.copy(alpha = .62f),
         )))
+    }
+}
+
+/** Fila del menú ⋮ con icono vectorial; [highlighted] marca una función encendida con la luz de la portada. */
+@Composable
+private fun MenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    detail: String,
+    theme: ArtworkTheme,
+    highlighted: Boolean = false,
+    rotateIcon: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.fillMaxWidth().pressable(RoundedCornerShape(14.dp), pressedScale = .985f, onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(42.dp).liquidGlass(shape, theme.ambient, if (highlighted) .8f else .2f, theme.glow),
+            contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(21.dp).then(if (rotateIcon) Modifier.rotate(90f) else Modifier),
+                tint = if (highlighted) theme.accent else Paper)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Paper, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(detail, color = if (highlighted) theme.accent else Muted, fontSize = 13.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -2109,7 +2146,7 @@ private fun QueueToggle(
     val tint = if (active) Paper else Paper.copy(alpha = .8f)
     Row(
         modifier.height(42.dp)
-            .liquidGlass(shape, theme.glow, if (active) .85f else .2f)
+            .liquidGlass(shape, theme.ambient, if (active) .85f else .2f, theme.glow)
             .pressable(shape, pressedScale = .95f, onClick = onClick)
             .semantics { contentDescription = description; selected = active },
         horizontalArrangement = Arrangement.Center,
