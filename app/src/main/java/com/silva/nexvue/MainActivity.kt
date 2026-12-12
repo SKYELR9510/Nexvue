@@ -1920,10 +1920,17 @@ private fun NowPlaying(
     }
     if (showTimer) SleepSheet(timer) { showTimer = false }
     if (showEqualizer) EqualizerSheet(theme) { showEqualizer = false }
-    if (showLyrics) FullScreenLyrics(player, track, theme, state.playing) { showLyrics = false }
     var fullVideo by rememberSaveable { mutableStateOf(false) }
-    if (fullVideo && state.video && !state.failed) FullScreenVideo(player, track, theme, state.playing) { fullVideo = false }
     LaunchedEffect(state.video) { if (!state.video) fullVideo = false }
+    // Pantalla completa dentro de la propia ventana de la app: gira con ella y ocupa todo el ancho.
+    if (fullVideo && state.video && !state.failed) {
+        FullScreenVideo(player, track, theme, state.playing, modifier) { fullVideo = false }
+        return
+    }
+    if (showLyrics) {
+        FullScreenLyrics(player, track, theme, state.playing, modifier) { showLyrics = false }
+        return
+    }
     if (showQueue) {
         ModalBottomSheet(onDismissRequest = { showQueue = false }, containerColor = theme.panelColor, contentColor = Paper) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 16.dp)) {

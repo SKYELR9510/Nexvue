@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import androidx.activity.compose.BackHandler
 import android.os.Build
 import android.view.WindowManager
 import androidx.annotation.OptIn
@@ -71,9 +72,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -123,40 +121,37 @@ private fun rememberPosition(player: Player, key: Any?, every: Long = 100L): Pai
     return position to duration
 }
 
-/** La ventana del diálogo ocupa toda la pantalla, de borde a borde. */
+/**
+ * Mientras está a la vista: la pantalla no se apaga y, si [hideBars], se ocultan las barras del sistema
+ * (vuelven con un deslizamiento). Se aplica a la ventana de la app, así gira con ella sin desajustes.
+ */
 @Composable
-private fun EdgeToEdgeWindow(hideBars: Boolean) {
+private fun ImmersiveScreen(hideBars: Boolean) {
     val view = LocalView.current
-    DisposableEffect(view, hideBars) {
-        val window = (view.parent as? DialogWindowProvider)?.window
-        if (window != null) {
-            WindowCompat.setDecorFitsSystemWindows(window, false)
-            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-            window.setDimAmount(0f)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                window.attributes = window.attributes.apply {
-                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                }
-            }
-            val bars = WindowCompat.getInsetsController(window, window.decorView)
-            bars.isAppearanceLightStatusBars = false
-            bars.isAppearanceLightNavigationBars = false
-            if (hideBars) {
-                bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                bars.hide(WindowInsetsCompat.Type.systemBars())
-            } else bars.show(WindowInsetsCompat.Type.systemBars())
+    val activity = remember(view) { view.context.activity() }
+    DisposableEffect(activity, hideBars) {
+        val window = activity?.window
+        val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        if (hideBars && bars != null) {
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
         }
-        // La pantalla no se apaga mientras se lee la letra o se mira un video.
+        val cutout = window?.attributes?.let { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) it.layoutInDisplayCutoutMode else null }
+        if (hideBars && window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
+        onDispose {
+            view.keepScreenOn = false
+            if (hideBars) bars?.show(WindowInsetsCompat.Type.systemBars())
+            if (hideBars && window != null && cutout != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = cutout }
+            }
+        }
     }
 }
-
-private val fullScreen = DialogProperties(
-    usePlatformDefaultWidth = false,
-    decorFitsSystemWindows = false,
-    dismissOnClickOutside = false,
-)
 
 /**
  * Letra sincronizada a pantalla completa: el verso que suena se ilumina con la luz de la portada y se
@@ -164,7 +159,7 @@ private val fullScreen = DialogProperties(
  * unos segundos para que puedas leer con calma.
  */
 @Composable
-internal fun FullScreenLyrics(player: Player, track: Track, theme: ArtworkTheme, playing: Boolean, close: () -> Unit) {
+internal fun FullScreenLyrics(player: Player, track: Track, theme: ArtworkTheme, playing: Boolean, modifier: Modifier, close: () -> Unit) {
     val (position, duration) = rememberPosition(player, track.url)
     var attempt by remember(track.url) { mutableIntStateOf(0) }
     var state by remember(track.url) { mutableStateOf<LyricsState>(LyricsState.Pending) }
@@ -178,9 +173,10 @@ internal fun FullScreenLyrics(player: Player, track: Track, theme: ArtworkTheme,
             LyricsState.Failure
         }
     }
-    Dialog(onDismissRequest = close, properties = fullScreen) {
-        EdgeToEdgeWindow(hideBars = false)
-        Box(Modifier.fillMaxSize()) {
+    BackHandler(onBack = close)
+    ImmersiveScreen(hideBars = false)
+    run {
+        Box(modifier.fillMaxSize()) {
             PlayerBackdrop(track.artwork, theme)
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 8.dp),
@@ -317,7 +313,7 @@ private fun TimedLyrics(lines: List<LyricLine>, position: Long, theme: ArtworkTh
  */
 @OptIn(UnstableApi::class)
 @Composable
-internal fun FullScreenVideo(player: Player, track: Track, theme: ArtworkTheme, playing: Boolean, close: () -> Unit) {
+internal fun FullScreenVideo(player: Player, track: Track, theme: ArtworkTheme, playing: Boolean, modifier: Modifier, close: () -> Unit) {
     val context = LocalContext.current
     val activity = remember(context) { context.activity() }
     DisposableEffect(activity) {
@@ -338,10 +334,11 @@ internal fun FullScreenVideo(player: Player, track: Track, theme: ArtworkTheme, 
         }
     }
     LaunchedEffect(hint) { if (hint != null) { delay(700); hint = null } }
-    Dialog(onDismissRequest = close, properties = fullScreen) {
-        EdgeToEdgeWindow(hideBars = true)
+    BackHandler(onBack = close)
+    ImmersiveScreen(hideBars = true)
+    run {
         Box(
-            Modifier.fillMaxSize().background(Color.Black).pointerInput(player) {
+            modifier.fillMaxSize().background(Color.Black).pointerInput(player) {
                 detectTapGestures(
                     onTap = { controls = !controls; touched = System.currentTimeMillis() },
                     onDoubleTap = { spot ->
