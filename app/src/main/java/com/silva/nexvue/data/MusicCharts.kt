@@ -2,6 +2,7 @@ package com.silva.nexvue.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.telephony.TelephonyManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -142,6 +143,23 @@ private fun tracksFrom(array: JSONArray?): List<Track> = (0 until (array?.length
         .takeIf { it.url.isNotBlank() && it.title.isNotBlank() }
 }
 
+/** Países con clasificaciones propias en YouTube Music («ZZ» es la clasificación mundial). */
+internal val chartCountries = listOf(
+    "ZZ", "AR", "BO", "BR", "CL", "CO", "CR", "EC", "SV", "ES", "US", "GT", "HN", "MX", "NI", "PA", "PY", "PE",
+    "DO", "UY", "DE", "CA", "FR", "IT", "PT", "GB",
+)
+
+/**
+ * País de las tendencias: el que eligió la persona; si no eligió, el de su SIM o red móvil (más fiable que
+ * el idioma del teléfono, que suele ser «español (Estados Unidos)»); después el del idioma; si ese país no
+ * tiene clasificación propia, la mundial.
+ */
+internal fun pickChartCountry(chosen: String?, sim: String?, network: String?, locale: String?): String {
+    chosen?.uppercase()?.takeIf { it in chartCountries }?.let { return it }
+    return listOf(sim, network, locale).map { it.orEmpty().uppercase() }.firstOrNull { it.length == 2 }
+        ?.takeIf { it in chartCountries } ?: "ZZ"
+}
+
 /** ¿Toca actualizar? Un día nuevo siempre; dentro del mismo día, cada 6 horas. */
 internal fun chartsStale(charts: DailyCharts?, today: String, country: String, now: Long): Boolean =
     charts == null || charts.isEmpty || charts.day != today || charts.country != country ||
@@ -155,16 +173,37 @@ internal object MusicCharts {
     private var store: SharedPreferences? = null
     private val current = MutableStateFlow<DailyCharts?>(null)
     val state = current.asStateFlow()
+    private val busy = MutableStateFlow(false)
+    /** Hay una actualización en curso (para mostrar el esqueleto mientras llegan las de otro país). */
+    val loading = busy.asStateFlow()
+    private var detected = "ZZ"
+    private val selected = MutableStateFlow("ZZ")
+    /** País elegido para las tendencias. */
+    val countryState = selected.asStateFlow()
+    /** ¿La persona eligió el país, o se detectó solo? */
+    val chosenByUser: Boolean get() = store?.getString("country", null) != null
     private val lock = Mutex()
     private val client = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build()
 
     fun init(context: Context) {
         if (store != null) return
         store = context.getSharedPreferences("music_charts", Context.MODE_PRIVATE)
-        current.value = store?.getString("charts", null)?.let(::decodeCharts)
+        val phone = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+        detected = pickChartCountry(null, runCatching { phone?.simCountryIso }.getOrNull(),
+            runCatching { phone?.networkCountryIso }.getOrNull(), Locale.getDefault().country)
+        selected.value = pickChartCountry(store?.getString("country", null), null, null, detected)
+        // Lo guardado de otro país no se muestra ni un instante.
+        current.value = store?.getString("charts", null)?.let(::decodeCharts)?.takeIf { it.country == selected.value }
     }
 
-    val country: String get() = Locale.getDefault().country.uppercase().takeIf { it.length == 2 } ?: "ZZ"
+    val country: String get() = selected.value
+
+    /** Cambia el país de las tendencias; [code] null vuelve a la detección automática. */
+    fun choose(code: String?) {
+        store?.edit()?.apply { if (code == null) remove("country") else putString("country", code) }?.apply()
+        selected.value = pickChartCountry(code, null, null, detected)
+        if (current.value?.country != selected.value) current.value = null
+    }
 
     fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
 
@@ -175,8 +214,14 @@ internal object MusicCharts {
     suspend fun refresh(force: Boolean = false) = lock.withLock {
         val country = country
         if (!force && !chartsStale(current.value, today(), country, System.currentTimeMillis())) return@withLock
-        val fresh = runCatching { withContext(Dispatchers.IO) { load(country) } }.getOrNull()
-        if (fresh != null && !fresh.isEmpty) {
+        busy.value = true
+        val fresh = try {
+            runCatching { withContext(Dispatchers.IO) { load(country) } }.getOrNull()
+        } finally {
+            busy.value = false
+        }
+        // Si mientras tanto se eligió otro país, esta respuesta ya no sirve.
+        if (fresh != null && !fresh.isEmpty && fresh.country == selected.value) {
             current.value = fresh
             store?.edit()?.putString("charts", encodeCharts(fresh))?.apply()
         }
@@ -191,7 +236,9 @@ internal object MusicCharts {
             .orEmpty()
         val trending = tracksOf { "tendencia" in it || "trending" in it }
         val daily = tracksOf { "diario" in it || "daily" in it }.ifEmpty { tracksOf { "100" in it } }
-        return DailyCharts(today(), country, System.currentTimeMillis(), trending, daily.take(50), parseChartArtists(page).take(20))
+        // La clasificación mundial no tiene «20 tendencias»: se usan los primeros del top diario.
+        return DailyCharts(today(), country, System.currentTimeMillis(), trending.ifEmpty { daily.take(20) },
+            daily.take(50), parseChartArtists(page).take(20))
     }
 
     private fun call(body: JSONObject, country: String): JSONObject {

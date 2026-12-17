@@ -121,4 +121,17 @@ class ChartsAndAlbumsTest {
         assertEquals(state, back)
         assertEquals(1, back.songs.single().dayparts[1])
     }
+
+    @Test
+    fun countryChoice() {
+        // Lo elegido manda; luego la SIM, la red y el idioma del teléfono.
+        assertEquals("MX", pickChartCountry("mx", "pe", "pe", "US"))
+        assertEquals("PE", pickChartCountry(null, "pe", "us", "US"))
+        assertEquals("PE", pickChartCountry(null, "", "pe", "US"))
+        assertEquals("US", pickChartCountry(null, null, null, "US"))
+        // Sin clasificación propia (o sin datos): la mundial.
+        assertEquals("ZZ", pickChartCountry(null, "ve", null, "ES"))
+        assertEquals("ZZ", pickChartCountry(null, null, null, ""))
+        assertEquals("PE", pickChartCountry("XX", "pe", null, null))
+    }
 }

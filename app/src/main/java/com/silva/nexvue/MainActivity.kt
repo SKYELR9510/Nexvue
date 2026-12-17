@@ -100,6 +100,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MusicNote
@@ -178,6 +179,7 @@ import com.silva.nexvue.data.AutoAlbum
 import com.silva.nexvue.data.ChartArtist
 import com.silva.nexvue.data.DailyCharts
 import com.silva.nexvue.data.MusicCharts
+import com.silva.nexvue.data.chartCountries
 import com.silva.nexvue.data.buildAutoAlbums
 import com.silva.nexvue.data.weekSeconds
 import com.silva.nexvue.data.stationTracks
@@ -538,6 +540,14 @@ private fun Nexvue(
         }
     }
     val dailyCharts by MusicCharts.state.collectAsStateWithLifecycle()
+    val chartsCountry by MusicCharts.countryState.collectAsStateWithLifecycle()
+    val chartsLoading by MusicCharts.loading.collectAsStateWithLifecycle()
+    var pickingCountry by rememberSaveable { mutableStateOf(false) }
+    if (pickingCountry) CountrySheet(chartsCountry, close = { pickingCountry = false }) { code ->
+        pickingCountry = false
+        MusicCharts.choose(code)
+        coroutineScope.launch { MusicCharts.refresh(force = true) }
+    }
     val listening by stats.state.collectAsStateWithLifecycle()
     val autoAlbums = remember(listening) {
         buildAutoAlbums(listening, System.currentTimeMillis(), java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
@@ -612,6 +622,10 @@ private fun Nexvue(
                         albums = autoAlbums,
                         weekSeconds = weekSeconds,
                         openAlbum = { openedAlbum = it },
+                        chartsCountry = chartsCountry,
+                        chartsLoading = chartsLoading,
+                        pickCountry = { pickingCountry = true },
+                        retryCharts = { coroutineScope.launch { MusicCharts.refresh(force = true) } },
                     )
                     Section.SEARCH -> Search(model, saved,
                         { tracks, index -> start(tracks, index, video = model.collection == null && model.filter == MusicFilter.VIDEOS) },
@@ -801,6 +815,10 @@ private fun Home(
     albums: List<AutoAlbum>,
     weekSeconds: Long,
     openAlbum: (AutoAlbum) -> Unit,
+    chartsCountry: String,
+    chartsLoading: Boolean,
+    pickCountry: () -> Unit,
+    retryCharts: () -> Unit,
 ) {
     val waiting = loadingCatalog && (catalog == null || catalog.isEmpty)
     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -827,16 +845,23 @@ private fun Home(
 
         // Tendencias del día en el país del teléfono: se renuevan solas cada día (y cada pocas horas).
         val trending = charts?.trending.orEmpty()
-        val place = MusicCharts.countryName(charts?.country ?: MusicCharts.country)
-        if (trending.isNotEmpty() || (charts == null && waiting)) {
-            item {
-                ShelfHeader("Tendencias de hoy", "En $place · ${todayLabel()}",
-                    action = trending.takeIf { it.isNotEmpty() }?.let { { "Reproducir todo" to { play(trending, 0) } } })
+        val place = MusicCharts.countryName(chartsCountry)
+        item {
+            ShelfHeader("Tendencias de hoy", todayLabel(),
+                action = trending.takeIf { it.isNotEmpty() }?.let { { "Reproducir todo" to { play(trending, 0) } } })
+        }
+        item { CountryPill(chartsCountry, pickCountry) }
+        item {
+            val phase = when {
+                trending.isNotEmpty() -> ShelfPhase.READY
+                chartsLoading || charts == null && waiting -> ShelfPhase.LOADING
+                else -> ShelfPhase.FAILED
             }
-            item {
-                ShelfCrossfade(if (trending.isEmpty()) ShelfPhase.LOADING else ShelfPhase.READY) { current ->
-                    if (current == ShelfPhase.LOADING) TrackListSkeleton(4)
-                    else SongGrid(trending, ranked = true, play = { play(trending, it) }, options = options)
+            ShelfCrossfade(phase) { current ->
+                when (current) {
+                    ShelfPhase.READY -> SongGrid(trending, ranked = true, play = { play(trending, it) }, options = options)
+                    ShelfPhase.LOADING -> TrackListSkeleton(4)
+                    ShelfPhase.FAILED -> CatalogFallback(false, "Cambiar país", retryCharts, pickCountry)
                 }
             }
         }
@@ -1005,6 +1030,70 @@ private fun Home(
 
         item { ShelfHeader("Selección Nexvue", "Para cada momento") }
         item { EditorialMixes(discover) }
+    }
+}
+
+/** Píldora con el país de las tendencias; al tocarla se elige otro. */
+@Composable
+private fun CountryPill(code: String, onClick: () -> Unit) {
+    val shape = CircleShape
+    Row(
+        Modifier.padding(bottom = 6.dp).glass(shape).pressable(shape, pressedScale = .95f, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(countryFlag(code), fontSize = 15.sp)
+        Text(MusicCharts.countryName(code).replaceFirstChar { it.uppercase() }, color = Paper, fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold)
+        Text("Cambiar", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Bandera a partir del código del país; la clasificación mundial lleva un globo. */
+private fun countryFlag(code: String): String =
+    if (code.length != 2 || code == "ZZ") "🌎"
+    else code.uppercase().map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
+
+/** Lista de países con tendencias propias; arriba, la detección automática. */
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CountrySheet(current: String, close: () -> Unit, choose: (String?) -> Unit) {
+    val automatic = !MusicCharts.chosenByUser
+    val countries = remember {
+        listOf("ZZ") + chartCountries.filter { it != "ZZ" }
+            .sortedBy { java.text.Normalizer.normalize(MusicCharts.countryName(it), java.text.Normalizer.Form.NFD) }
+    }
+    ModalBottomSheet(onDismissRequest = close, containerColor = Panel, contentColor = Paper) {
+        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 18.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                Text("País de las tendencias", style = Headline, modifier = Modifier.padding(bottom = 4.dp))
+                Text("Elige de dónde quieres ver lo más popular de cada día.", color = Muted, fontSize = 13.sp,
+                    modifier = Modifier.padding(bottom = 10.dp))
+            }
+            item { CountryRow("📍", "Automático", "Según tu SIM o red móvil", automatic) { choose(null) } }
+            items(countries, key = { "country:$it" }) { code ->
+                CountryRow(countryFlag(code), MusicCharts.countryName(code).replaceFirstChar { it.uppercase() },
+                    null, !automatic && code == current) { choose(code) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CountryRow(flag: String, name: String, detail: String?, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).pressable(RoundedCornerShape(12.dp), pressedScale = .985f, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(flag, fontSize = 20.sp)
+        Column(Modifier.weight(1f)) {
+            Text(name, color = Paper, fontSize = 16.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+            if (detail != null) Text(detail, color = Muted, fontSize = 12.sp)
+        }
+        if (selected) Icon(Icons.Default.Check, null, Modifier.size(20.dp), tint = Accent)
     }
 }
 
