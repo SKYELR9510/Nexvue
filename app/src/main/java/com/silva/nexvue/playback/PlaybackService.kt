@@ -211,16 +211,20 @@ class PlaybackService : MediaLibraryService() {
         lastSeed = seed.url
         val video = current.isVideo()
         filling = scope.launch {
-            val related = runCatching { MusicCatalog.radio(seed) }.getOrNull()
-            val queued = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).track() }
             val library = (application as NexvueApplication).library.state.value
+            // Si la canción actual es la que falla, YouTube tampoco dará sus parecidas: se usa otra reciente.
+            val related = runCatching { MusicCatalog.radio(seed) }.getOrNull()?.takeIf { it.isNotEmpty() }
+                ?: library.recent.firstOrNull { it.url != seed.url }
+                    ?.let { other -> runCatching { MusicCatalog.radio(other) }.getOrNull() }
+            val queued = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).track() }
             val next = pickContinuation(related.orEmpty(), queued, library.recent, library.favorites)
             if (next.isEmpty()) {
                 // Sin conexión o sin resultados: se reintenta más tarde con la misma canción. Si la cola ya
                 // terminó no llegarán más eventos que lo pidan, así que se programa aquí.
                 lastSeed = null
                 lastFailure = SystemClock.elapsedRealtime()
-                launch {
+                // En el ámbito del servicio, no dentro de esta búsqueda: si no, la seguiría dando por activa.
+                scope.launch {
                     delay(31_000)
                     extendQueueIfNeeded()
                 }
