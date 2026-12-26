@@ -61,20 +61,20 @@ import kotlin.math.roundToInt
 @Composable
 internal fun EqualizerSheet(theme: ArtworkTheme, close: () -> Unit) {
     val state by NexvueEqualizer.state.collectAsStateWithLifecycle()
-    ModalBottomSheet(onDismissRequest = close, containerColor = theme.panelColor, contentColor = ArtPaper) {
+    ModalBottomSheet(onDismissRequest = close, containerColor = if (NexvueTheme.dark) theme.panelColor else Panel, contentColor = Paper) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Ecualizador", Modifier.weight(1f), style = LargeTitle.copy(fontSize = 28.sp, lineHeight = 33.sp))
                 if (state.available) Switch(
                     checked = state.enabled,
                     onCheckedChange = NexvueEqualizer::setEnabled,
-                    colors = SwitchDefaults.colors(checkedTrackColor = theme.glow, checkedThumbColor = ArtPaper),
+                    colors = SwitchDefaults.colors(checkedTrackColor = theme.glow, checkedThumbColor = Paper),
                     modifier = Modifier.semantics { contentDescription = "Activar ecualizador" },
                 )
             }
             if (!state.available) {
                 Text("Este teléfono no permite ecualizar el audio de las apps, o todavía no suena nada. " +
-                    "Reproduce una canción y vuelve a abrirlo.", color = ArtMuted, fontSize = 14.sp,
+                    "Reproduce una canción y vuelve a abrirlo.", color = Muted, fontSize = 14.sp,
                     modifier = Modifier.padding(top = 10.dp))
                 return@Column
             }
@@ -95,7 +95,7 @@ internal fun EqualizerSheet(theme: ArtworkTheme, close: () -> Unit) {
                         active = chosen,
                         selected = chosen,
                     ) {
-                        Text(name, color = if (chosen) ArtPaper else ArtPaper.copy(alpha = .78f), fontSize = 13.sp,
+                        Text(name, color = if (chosen) Paper else Paper.copy(alpha = .78f), fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                 }
@@ -128,7 +128,7 @@ private fun BandSlider(band: NexvueEqualizer.Band, min: Int, max: Int, enabled: 
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val db = level / 100f
         Text((if (db > 0) "+" else "") + String.format(Locale.ROOT, "%.0f", db) + " dB",
-            color = ArtPaper.copy(alpha = if (enabled) .9f else .5f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            color = Paper.copy(alpha = if (enabled) .9f else .5f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
         BoxWithConstraints(
             Modifier.width(44.dp).height(190.dp)
                 .pointerInput(band.index, min, max) {
@@ -160,8 +160,8 @@ private fun BandSlider(band: NexvueEqualizer.Band, min: Int, max: Int, enabled: 
             val colors = if (enabled) theme.spectrum() else listOf(Graphite, Graphite)
             Canvas(Modifier.width(8.dp).height(height)) {
                 val radius = CornerRadius(size.width / 2)
-                drawRoundRect(Color.White.copy(alpha = .10f), cornerRadius = radius)
-                drawRoundRect(Color.White.copy(alpha = .16f), cornerRadius = radius, style = Stroke(1.dp.toPx()))
+                drawRoundRect(GlassLight.copy(alpha = .10f), cornerRadius = radius)
+                drawRoundRect(GlassLight.copy(alpha = .16f), cornerRadius = radius, style = Stroke(1.dp.toPx()))
                 val middle = size.height / 2
                 val y = size.height * (1f - fraction)
                 drawRoundRect(
@@ -178,6 +178,6 @@ private fun BandSlider(band: NexvueEqualizer.Band, min: Int, max: Int, enabled: 
                     .liquidGlass(CircleShape, Color.White, if (enabled) .6f else .2f, edge = theme.glow),
             )
         }
-        Text(label, color = ArtPaper.copy(alpha = .74f), fontSize = 11.sp)
+        Text(label, color = Paper.copy(alpha = .74f), fontSize = 11.sp)
     }
 }

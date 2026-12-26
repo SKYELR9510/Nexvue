@@ -2417,8 +2417,10 @@ internal fun PlayPauseGlyph(playing: Boolean, size: androidx.compose.ui.unit.Dp)
         contentAlignment = Alignment.Center,
         label = "Reproducir o pausar",
     ) { isPlaying ->
-        if (isPlaying) FigmaIcon(R.raw.nexvue_pause, null, size * .96f, tint = ArtPaper)
-        else FigmaIcon(R.raw.nexvue_play_accent, null, size, tint = ArtPaper)
+        // Color del texto alrededor: claro en el reproductor, el del modo en el minirreproductor.
+        val tint = LocalContentColor.current
+        if (isPlaying) FigmaIcon(R.raw.nexvue_pause, null, size * .96f, tint = tint)
+        else FigmaIcon(R.raw.nexvue_play_accent, null, size, tint = tint)
     }
 }
 
