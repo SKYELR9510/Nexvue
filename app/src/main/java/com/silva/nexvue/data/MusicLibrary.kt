@@ -181,6 +181,8 @@ private fun encode(tracks: List<Track>) = JSONArray().apply {
     }
 }
 
+// Sin repetidos: las pantallas usan la dirección de la canción como clave, y una copia editada a mano
+// o de una versión antigua podría traer la misma canción dos veces y cerrar la app al abrirla.
 private fun decode(array: JSONArray?): List<Track> =
     List(array?.length() ?: 0) { index -> array?.optJSONObject(index) }.mapNotNull {
         val url = it?.optString("url").orEmpty()
@@ -188,7 +190,7 @@ private fun decode(array: JSONArray?): List<Track> =
             url, it.optString("title"), it.optString("artist"),
             it.optString("artwork").takeIf(String::isNotBlank),
         )
-    }
+    }.distinctBy(Track::url)
 
 private const val MIX_LIMIT = 30
 

@@ -25,4 +25,12 @@ class LibraryBackupTest {
         assertEquals(listOf(a, b), merged.favorites)
         assertEquals(listOf(LocalPlaylist("Auto", listOf(a, b)), LocalPlaylist("Gym", listOf(a))), merged.playlists)
     }
+
+    @Test fun dropsRepeatedSongs() {
+        val text = """{"favorites":[{"url":"${a.url}","title":"A","artist":"X"},{"url":"${a.url}","title":"A","artist":"X"}],
+            "playlists":[{"name":"Gym","tracks":[{"url":"${b.url}","title":"B","artist":"Y"},{"url":"${b.url}","title":"B","artist":"Y"}]}]}"""
+        val state = decodeLibrary(text)!!
+        assertEquals(1, state.favorites.size)
+        assertEquals(1, state.playlists.single().tracks.size)
+    }
 }

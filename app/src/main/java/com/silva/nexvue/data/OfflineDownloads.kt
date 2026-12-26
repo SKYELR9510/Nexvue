@@ -267,6 +267,7 @@ class OfflineDownloads(context: Context) {
 
     private fun withLocalArtwork(entry: OfflineTrack): OfflineTrack {
         val art = File(directory(entry.track.url), "artwork")
-        return entry.copy(track = entry.track.copy(artwork = art.takeIf(File::isFile)?.toURI()?.toString()))
+        // Si la portada no se pudo guardar, se conserva la de internet en lugar de quedarse sin portada.
+        return entry.copy(track = entry.track.copy(artwork = art.takeIf(File::isFile)?.toURI()?.toString() ?: entry.track.artwork))
     }
 }

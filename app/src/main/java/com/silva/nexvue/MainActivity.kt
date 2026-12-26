@@ -992,7 +992,8 @@ private fun Home(
             }
         }
 
-        val risingArtists = charts?.artists.orEmpty()
+        // Sin repetidos: una clave duplicada en la lista cerraría la app.
+        val risingArtists = charts?.artists.orEmpty().distinctBy { it.url }
         if (risingArtists.isNotEmpty()) {
             item { ShelfHeader("Artistas en tendencia", "Los más escuchados hoy en $place") }
             item {
