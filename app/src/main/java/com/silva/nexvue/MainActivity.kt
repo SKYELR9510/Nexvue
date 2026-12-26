@@ -138,6 +138,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
@@ -242,7 +245,20 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         setContent {
-            MaterialTheme(colorScheme = NexvueColors, typography = NexvueTypography) {
+            // Modo del sistema para «Automático»; la actividad se recrea al cambiarlo.
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            SideEffect { NexvueTheme.systemDark = systemDark }
+            val dark = NexvueTheme.dark
+            // Iconos de la barra de estado: claros sobre fondo oscuro (y sobre el reproductor), oscuros en modo claro.
+            val lightIcons = dark || NexvueTheme.playerOpen
+            LaunchedEffect(lightIcons) {
+                val transparent = android.graphics.Color.TRANSPARENT
+                enableEdgeToEdge(
+                    statusBarStyle = if (lightIcons) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent),
+                    navigationBarStyle = if (lightIcons) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent),
+                )
+            }
+            MaterialTheme(colorScheme = nexvueColors(dark), typography = NexvueTypography) {
                 Nexvue(
                     controller,
                     (application as NexvueApplication).library,
@@ -537,6 +553,7 @@ private fun Nexvue(
     }
 
     val playerVisible = nowPlaying && player != null && playback.track != null
+    SideEffect { NexvueTheme.playerOpen = playerVisible }
     val artworkTheme = rememberArtworkTheme(rememberTrackArt(playback.track))
     var pendingStation by remember { mutableStateOf<HomeStation?>(null) }
     LaunchedEffect(section) { if (section == Section.HOME) model.refreshHome() }
@@ -673,6 +690,8 @@ private fun Nexvue(
     ) {
         val connected = player ?: return@AnimatedVisibility
         val current = playback.track ?: return@AnimatedVisibility
+        // El reproductor es siempre oscuro: su texto e iconos son claros en ambos modos.
+        CompositionLocalProvider(LocalContentColor provides ArtPaper) {
         NowPlaying(connected, playback, artworkTheme, saved, { nowPlaying = false },
             { library.toggleFavorite(current) }, { addTrack = current },
             downloaded = offline.ready.any { it.track.url == current.url },
@@ -684,9 +703,13 @@ private fun Nexvue(
             radio = { radioTrack = current },
             // El reproductor ocupa toda la pantalla, también detrás de la barra de estado.
             timer = timer, modifier = Modifier.fillMaxSize())
+        }
     }
     }
 }
+
+/** Hojas del reproductor: con el tinte de la portada en modo oscuro; claras en modo claro. */
+private fun playerSheet(theme: ArtworkTheme): Color = if (NexvueTheme.dark) theme.panelColor else Panel
 
 @Composable
 private fun NexvueDock(
@@ -726,7 +749,7 @@ private fun NexvueDock(
             val shape = RoundedCornerShape(16.dp)
             Box(
                 Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth()
-                    .darkGlass(shape, lerp(Panel, theme.ambient, .16f))
+                    .darkGlass(shape, lerp(Panel, theme.ambient, if (NexvueTheme.dark) .16f else .06f))
                     .pressable(shape, pressedScale = .985f, onClick = openPlayer),
             ) {
                 Row(Modifier.height(62.dp).padding(start = 8.dp, end = 4.dp),
@@ -743,7 +766,7 @@ private fun NexvueDock(
                     }
                 }
                 Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp).fillMaxWidth().height(2.dp)
-                    .background(Color.White.copy(alpha = .12f), CircleShape)) {
+                    .background(GlassLight.copy(alpha = .12f), CircleShape)) {
                     Box(Modifier.fillMaxWidth(smooth).height(2.dp).background(theme.accent, CircleShape))
                 }
             }
@@ -1005,18 +1028,19 @@ private fun Home(
                     val shape = RoundedCornerShape(14.dp)
                     Column(
                         Modifier.width(156.dp).height(100.dp)
-                            .background(Brush.linearGradient(listOf(lerp(item.tone, Color.White, .08f), item.tone, Panel)), shape)
+                            .background(Brush.linearGradient(listOf(lerp(item.tone, Color.White, .08f), item.tone, lerp(item.tone, ArtInk, .45f))), shape)
                             .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .16f), Color.Transparent)), shape)
                             .pressable(shape, enabled = pendingStation == null) { station(item) }.padding(13.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Box(Modifier.size(30.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
-                            if (pendingStation == item) CircularProgressIndicator(Modifier.size(16.dp), color = Paper, strokeWidth = 2.dp)
-                            else Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp))
+                        // Tarjeta de color: texto claro en ambos modos.
+                        Box(Modifier.size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
+                            if (pendingStation == item) CircularProgressIndicator(Modifier.size(16.dp), color = ArtPaper, strokeWidth = 2.dp)
+                            else Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp), tint = ArtPaper)
                         }
                         Column {
-                            Eyebrow("Estación", Paper.copy(alpha = .72f))
-                            Text(item.title, fontWeight = FontWeight.Bold, fontSize = 16.sp, letterSpacing = (-0.3).sp,
+                            Eyebrow("Estación", ArtPaper.copy(alpha = .72f))
+                            Text(item.title, color = ArtPaper, fontWeight = FontWeight.Bold, fontSize = 16.sp, letterSpacing = (-0.3).sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -1319,10 +1343,10 @@ private fun MixTile(seed: Track, index: Int, open: () -> Unit) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(tone)) {
             TrackArtwork(seed, Modifier.fillMaxSize().graphicsLayer { alpha = .55f }, radius = 10)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                0f to tone.copy(alpha = .15f), 1f to lerp(tone, Ink, .55f).copy(alpha = .95f))))
+                0f to tone.copy(alpha = .15f), 1f to lerp(tone, ArtInk, .55f).copy(alpha = .95f))))
             Column(Modifier.align(Alignment.BottomStart).padding(11.dp)) {
-                Eyebrow("Mix", Paper.copy(alpha = .85f))
-                Text(artist, color = Paper, fontSize = 18.sp, lineHeight = 21.sp, fontWeight = FontWeight.ExtraBold,
+                Eyebrow("Mix", ArtPaper.copy(alpha = .85f))
+                Text(artist, color = ArtPaper, fontSize = 18.sp, lineHeight = 21.sp, fontWeight = FontWeight.ExtraBold,
                     letterSpacing = (-0.4).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -1423,7 +1447,7 @@ private fun HomeAction(title: String, icon: Int, modifier: Modifier, enabled: Bo
     val shape = RoundedCornerShape(14.dp)
     Row(
         modifier.heightIn(min = 54.dp)
-            .glass(shape, if (enabled) 1f else .5f, tint = if (enabled) Accent else Color.White)
+            .glass(shape, if (enabled) 1f else .5f, tint = if (enabled) Accent else GlassLight)
             .pressable(shape, enabled = enabled, onClick = onClick).padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1566,7 +1590,7 @@ private fun Search(
                         val tone = when (genre) {
                             "Indie" -> Color(0xFF283B38)
                             "Electrónica" -> Color(0xFF392D46)
-                            "Soul" -> Color(0xFF483326)
+                            "Soul" -> Color(0xFF46263F)
                             else -> Color(0xFF34402D)
                         }
                         val shape = RoundedCornerShape(12.dp)
@@ -1574,8 +1598,8 @@ private fun Search(
                             .background(Brush.linearGradient(listOf(lerp(tone, Color.White, .10f), tone)), shape)
                             .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .14f), Color.Transparent)), shape)
                             .pressable(shape) { model.query = genre; submit(MusicFilter.SONGS) }.padding(13.dp)) {
-                            Text(genre, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
-                            Box(Modifier.align(Alignment.BottomEnd)) { FigmaIcon(R.raw.nexvue_wave, null, 26.dp) }
+                            Text(genre, color = ArtPaper, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
+                            Box(Modifier.align(Alignment.BottomEnd)) { FigmaIcon(R.raw.nexvue_wave, null, 26.dp, tint = ArtPaper) }
                         }
                     }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -1986,7 +2010,7 @@ private fun NowPlaying(
         }
     }
     if (showControls) {
-        ModalBottomSheet(onDismissRequest = { showControls = false }, containerColor = theme.panelColor, contentColor = Paper) {
+        ModalBottomSheet(onDismissRequest = { showControls = false }, containerColor = playerSheet(theme), contentColor = Paper) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp).padding(bottom = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -2029,7 +2053,7 @@ private fun NowPlaying(
         return
     }
     if (showQueue) {
-        ModalBottomSheet(onDismissRequest = { showQueue = false }, containerColor = theme.panelColor, contentColor = Paper) {
+        ModalBottomSheet(onDismissRequest = { showQueue = false }, containerColor = playerSheet(theme), contentColor = Paper) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Cola", Modifier.weight(1f), style = LargeTitle.copy(fontSize = 28.sp, lineHeight = 33.sp))
@@ -2135,7 +2159,7 @@ private fun NowPlaying(
                     IconPress("Minimizar reproductor", back, 48.dp) { FigmaIcon(R.raw.nexvue_down, null, 26.dp) }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         if (state.offlineOnly) {
-                            Text("Sin conexión · Solo audio", color = Paper, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            Text("Sin conexión · Solo audio", color = ArtPaper, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.liquidGlass(CircleShape, theme.ambient, .2f, theme.glow).padding(horizontal = 14.dp, vertical = 9.dp))
                         } else {
                             LiquidSegmented(
@@ -2238,7 +2262,7 @@ private fun NowPlaying(
                                 Modifier.align(Alignment.BottomEnd).padding(12.dp).size(36.dp)
                                     .liquidGlass(CircleShape, theme.ambient, .5f, theme.glow),
                                 contentAlignment = Alignment.Center,
-                            ) { CircularProgressIndicator(Modifier.size(18.dp), color = Paper, strokeWidth = 2.dp) }
+                            ) { CircularProgressIndicator(Modifier.size(18.dp), color = ArtPaper, strokeWidth = 2.dp) }
                         }
                     }
                 }
@@ -2249,8 +2273,8 @@ private fun NowPlaying(
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(track.shownTitle, Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1800),
                             fontFamily = DisplayFont, fontSize = 24.sp, lineHeight = 29.sp, letterSpacing = (-0.5).sp,
-                            fontWeight = FontWeight.Bold, color = Paper, maxLines = 1)
-                        Text(track.shownArtist, color = Paper.copy(alpha = .68f), fontSize = 17.sp, lineHeight = 22.sp,
+                            fontWeight = FontWeight.Bold, color = ArtPaper, maxLines = 1)
+                        Text(track.shownArtist, color = ArtPaper.copy(alpha = .68f), fontSize = 17.sp, lineHeight = 22.sp,
                             letterSpacing = (-0.2).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     val marked = saved.favorites.any { it.url == track.url }
@@ -2279,12 +2303,12 @@ private fun NowPlaying(
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 8.dp else 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    val off = Paper.copy(alpha = .72f)
+                    val off = ArtPaper.copy(alpha = .72f)
                     GlassButton(
                         if (state.shuffle) "Desactivar aleatorio" else "Activar aleatorio",
                         { player.shuffleModeEnabled = !state.shuffle }, side,
                         theme.ambient, active = state.shuffle, selected = state.shuffle, edge = theme.glow,
-                    ) { Icon(Icons.Outlined.Shuffle, null, Modifier.size(side * .4f), tint = if (state.shuffle) Paper else off) }
+                    ) { Icon(Icons.Outlined.Shuffle, null, Modifier.size(side * .4f), tint = if (state.shuffle) ArtPaper else off) }
                     GlassButton("Anterior", player::seekToPrevious, side, theme.ambient, edge = theme.glow) {
                         FigmaIcon(R.raw.nexvue_prev, null, side * .46f)
                     }
@@ -2312,7 +2336,7 @@ private fun NowPlaying(
                         side, theme.ambient, active = repeating, selected = repeating, edge = theme.glow,
                     ) {
                         Icon(if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
-                            null, Modifier.size(side * .4f), tint = if (repeating) Paper else off)
+                            null, Modifier.size(side * .4f), tint = if (repeating) ArtPaper else off)
                     }
                 }
                 if (state.failed) {
@@ -2320,7 +2344,7 @@ private fun NowPlaying(
                         .padding(start = 14.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(if (state.video) "No se pudo reproducir el video. Prueba Audio."
-                            else "No se pudo reproducir esta canción.", color = Paper, fontSize = 13.sp,
+                            else "No se pudo reproducir esta canción.", color = ArtPaper, fontSize = 13.sp,
                             modifier = Modifier.weight(1f))
                         TextButton(onClick = { player.prepare(); player.play() }) { Text("Reintentar", color = theme.accent) }
                     }
@@ -2329,10 +2353,10 @@ private fun NowPlaying(
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
                     IconPress("Letra", { showLyrics = true }, 52.dp) {
-                        Icon(Icons.Outlined.Lyrics, null, Modifier.size(28.dp), tint = Paper.copy(alpha = .9f))
+                        Icon(Icons.Outlined.Lyrics, null, Modifier.size(28.dp), tint = ArtPaper.copy(alpha = .9f))
                     }
                     IconPress("Cola", { showQueue = true }, 52.dp) {
-                        FigmaIcon(R.raw.nexvue_queue, null, 28.dp, tint = Paper.copy(alpha = .9f))
+                        FigmaIcon(R.raw.nexvue_queue, null, 28.dp, tint = ArtPaper.copy(alpha = .9f))
                     }
                 }
             }
@@ -2392,8 +2416,8 @@ internal fun PlayPauseGlyph(playing: Boolean, size: androidx.compose.ui.unit.Dp)
         contentAlignment = Alignment.Center,
         label = "Reproducir o pausar",
     ) { isPlaying ->
-        if (isPlaying) FigmaIcon(R.raw.nexvue_pause, null, size * .96f, tint = Paper)
-        else FigmaIcon(R.raw.nexvue_play_accent, null, size, tint = Paper)
+        if (isPlaying) FigmaIcon(R.raw.nexvue_pause, null, size * .96f, tint = ArtPaper)
+        else FigmaIcon(R.raw.nexvue_play_accent, null, size, tint = ArtPaper)
     }
 }
 

@@ -36,6 +36,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -66,19 +68,25 @@ import coil.compose.AsyncImage
 import coil.decode.SvgDecoder
 import coil.request.ImageRequest
 
-// Superficies: negro profundo con capas grafito, al estilo de las apps de música de Apple.
-internal val Ink = Color(0xFF0B0C0C)
-internal val Panel = Color(0xFF1A1C1C)
-internal val Raised = Color(0xFF262929)
-internal val Border = Color(0xFF353939)
-internal val Accent = Color(0xFFD3FA42)
-internal val Paper = Color(0xFFF7F7F4)
-// Texto secundario: ~8.9:1 sobre Ink (antes 6.9:1 sobre el gris anterior), legible también sobre vidrio.
-internal val Muted = Color(0xFFB4B8B4)
-// Texto terciario para metadatos de baja prioridad; ~5.3:1 sobre Ink (AA).
-internal val Faint = Color(0xFF8A8F8B)
-internal val OnAccent = Color(0xFF0E130B)
-internal val Active = Color(0xFF26301C)
+// Colores según el modo claro u oscuro (ver NexvueTheme). Se leen en cada uso, así siguen al modo.
+internal val Ink: Color get() = NexvueTheme.palette.ink
+internal val Panel: Color get() = NexvueTheme.palette.panel
+internal val Raised: Color get() = NexvueTheme.palette.raised
+internal val Border: Color get() = NexvueTheme.palette.border
+internal val Accent: Color get() = NexvueTheme.palette.accent
+internal val Paper: Color get() = NexvueTheme.palette.paper
+internal val Muted: Color get() = NexvueTheme.palette.muted
+internal val Faint: Color get() = NexvueTheme.palette.faint
+internal val OnAccent: Color get() = NexvueTheme.palette.onAccent
+internal val Active: Color get() = NexvueTheme.palette.active
+/** Luz del vidrio: blanca en oscuro, sombra en claro. */
+internal val GlassLight: Color get() = NexvueTheme.palette.glass
+
+// El reproductor es siempre oscuro (su fondo sale de la portada): estos colores no cambian con el modo.
+internal val ArtInk = DarkPalette.ink
+internal val ArtPaper = DarkPalette.paper
+internal val ArtMuted = DarkPalette.muted
+internal val ArtFaint = DarkPalette.faint
 
 // ——— Movimiento ———
 /** Salida fuerte para entradas, salidas y respuesta a la pulsación. */
@@ -91,19 +99,29 @@ internal val EaseDrawer = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 /** Tipografía de pantalla: sans en negrita con tracking negativo, como los títulos grandes de iOS. */
 internal val DisplayFont: FontFamily = FontFamily.Default
 
-internal val NexvueColors = darkColorScheme(
-    primary = Accent, onPrimary = OnAccent, background = Ink,
-    surface = Panel, surfaceVariant = Raised, outline = Border,
-    onBackground = Paper, onSurface = Paper, onSurfaceVariant = Muted,
-    surfaceContainerLow = Panel, surfaceContainer = Panel, surfaceContainerHigh = Raised,
-    error = Color(0xFFFF8A80),
-)
+internal fun nexvueColors(dark: Boolean) = (if (dark) DarkPalette else LightPalette).let { p ->
+    if (dark) darkColorScheme(
+        primary = p.accent, onPrimary = p.onAccent, background = p.ink,
+        surface = p.panel, surfaceVariant = p.raised, outline = p.border,
+        onBackground = p.paper, onSurface = p.paper, onSurfaceVariant = p.muted,
+        surfaceContainerLow = p.panel, surfaceContainer = p.panel, surfaceContainerHigh = p.raised,
+        surfaceContainerHighest = p.raised, inverseSurface = p.paper, inverseOnSurface = p.ink,
+        error = Color(0xFFFF8A80),
+    ) else lightColorScheme(
+        primary = p.accent, onPrimary = p.onAccent, background = p.ink,
+        surface = p.panel, surfaceVariant = p.raised, outline = p.border,
+        onBackground = p.paper, onSurface = p.paper, onSurfaceVariant = p.muted,
+        surfaceContainerLow = p.panel, surfaceContainer = p.panel, surfaceContainerHigh = p.raised,
+        surfaceContainerHighest = p.raised, inverseSurface = p.paper, inverseOnSurface = p.panel,
+        error = Color(0xFFC62828),
+    )
+}
 
 internal val NexvueTypography = Typography().let { base ->
     base.copy(
         bodyLarge = base.bodyLarge.copy(fontSize = 16.sp, lineHeight = 21.sp, letterSpacing = (-0.2).sp),
         bodyMedium = base.bodyMedium.copy(fontSize = 14.sp, lineHeight = 19.sp, letterSpacing = (-0.1).sp),
-        bodySmall = base.bodySmall.copy(fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = 0.sp, color = Muted),
+        bodySmall = base.bodySmall.copy(fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = 0.sp),
         labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
     )
 }
@@ -114,24 +132,29 @@ internal val NexvueTypography = Typography().let { base ->
 internal fun Modifier.glass(
     shape: Shape,
     strength: Float = 1f,
-    tint: Color = Color.White,
-): Modifier = this
-    .clip(shape)
-    .background(Brush.verticalGradient(listOf(
-        tint.copy(alpha = .11f * strength),
-        tint.copy(alpha = .05f * strength),
-    )))
-    .border(1.dp, Brush.verticalGradient(listOf(
-        Color.White.copy(alpha = .20f * strength),
-        Color.White.copy(alpha = .04f * strength),
-    )), shape)
+    tint: Color = GlassLight,
+): Modifier {
+    // Sobre fondo claro el vidrio es una sombra suave en lugar de una luz.
+    val onDark = NexvueTheme.dark
+    val edge = GlassLight
+    return this
+        .clip(shape)
+        .background(Brush.verticalGradient(listOf(
+            tint.copy(alpha = (if (onDark) .11f else .07f) * strength),
+            tint.copy(alpha = (if (onDark) .05f else .04f) * strength),
+        )))
+        .border(1.dp, Brush.verticalGradient(listOf(
+            edge.copy(alpha = (if (onDark) .20f else .10f) * strength),
+            edge.copy(alpha = (if (onDark) .04f else .05f) * strength),
+        )), shape)
+}
 
 /** Vidrio oscuro para superficies que flotan sobre contenido (minirreproductor, barra de pestañas). */
 internal fun Modifier.darkGlass(shape: Shape, base: Color = Panel): Modifier = this
     .clip(shape)
     .background(Brush.verticalGradient(listOf(base.copy(alpha = .90f), base.copy(alpha = .96f))))
     .border(1.dp, Brush.verticalGradient(listOf(
-        Color.White.copy(alpha = .16f), Color.White.copy(alpha = .03f),
+        GlassLight.copy(alpha = if (NexvueTheme.dark) .16f else .10f), GlassLight.copy(alpha = if (NexvueTheme.dark) .03f else .05f),
     )), shape)
 
 // ——— Estados interactivos ———
@@ -170,7 +193,7 @@ internal fun Modifier.pressable(
         .clip(shape)
         .drawWithContent {
             drawContent()
-            if (highlight > 0f) drawRect(Color.White.copy(alpha = highlight))
+            if (highlight > 0f) drawRect(GlassLight.copy(alpha = highlight))
         }
         .hoverable(source, enabled)
         .clickable(interactionSource = source, indication = null, enabled = enabled, role = role, onClick = onClick)
@@ -198,8 +221,8 @@ internal fun Modifier.shimmer(shape: Shape = RoundedCornerShape(8.dp)): Modifier
     }
 }
 
-private val SkeletonBase = Color.White.copy(alpha = .06f)
-private val SkeletonGlow = Color.White.copy(alpha = .09f)
+private val SkeletonBase: Color get() = GlassLight.copy(alpha = .06f)
+private val SkeletonGlow: Color get() = GlassLight.copy(alpha = .09f)
 
 @Composable
 internal fun SkeletonBlock(modifier: Modifier, shape: Shape = RoundedCornerShape(6.dp)) {
@@ -260,8 +283,12 @@ internal fun FigmaIcon(
             .decoderFactory(SvgDecoder.Factory())
             .build()
     }
+    // Los iconos son de un solo color: toman el del texto (claro u oscuro). Los de reproducir sobre
+    // el acento usan el color que contrasta con él.
+    val color = tint ?: if (asset == R.raw.nexvue_play_accent || asset == R.raw.nexvue_pause_accent) OnAccent
+        else LocalContentColor.current
     AsyncImage(request, description, Modifier.size(size), contentScale = ContentScale.Fit,
-        colorFilter = tint?.let { ColorFilter.tint(it) })
+        colorFilter = if (asset == R.raw.nexvue_mark) null else ColorFilter.tint(color))
 }
 
 @Composable
@@ -313,9 +340,9 @@ internal fun Eyebrow(text: String, color: Color = Muted, modifier: Modifier = Mo
         letterSpacing = 0.9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-internal val LargeTitle = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold,
+internal val LargeTitle: TextStyle get() = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold,
     fontSize = 34.sp, lineHeight = 40.sp, letterSpacing = (-1.0).sp, color = Paper)
-internal val Headline = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.Bold,
+internal val Headline: TextStyle get() = TextStyle(fontFamily = DisplayFont, fontWeight = FontWeight.Bold,
     fontSize = 22.sp, lineHeight = 27.sp, letterSpacing = (-0.5).sp, color = Paper)
 
 @Composable

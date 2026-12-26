@@ -80,7 +80,7 @@ internal fun EditorialSettings(
         }
         item {
             Subheading("Apariencia")
-            Text("Negro profundo y lima · Vidrio esmerilado · Reproductor con portada difuminada", color = Muted, fontSize = 13.sp)
+            AppearancePicker()
         }
     }
 }
@@ -101,8 +101,45 @@ internal fun DownloadStorageCard(state: OfflineState) {
         if (total > 0L) LinearProgressIndicator(
             progress = { (bytes.toDouble() / total).toFloat().coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth(),
-            trackColor = androidx.compose.ui.graphics.Color.White.copy(alpha = .12f),
+            trackColor = GlassLight.copy(alpha = .12f),
         )
         Text("${songsLabel(state.ready.size)} disponibles sin conexión", color = Muted, fontSize = 12.sp)
+    }
+}
+
+/** Modo claro, oscuro o según el sistema. El reproductor siempre es oscuro, con los colores de la portada. */
+@Composable
+private fun AppearancePicker() {
+    val context = LocalContext.current
+    Column(
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Appearance.entries.forEach { mode ->
+                val selected = NexvueTheme.appearance == mode
+                val shape = RoundedCornerShape(12.dp)
+                Text(
+                    mode.label,
+                    color = if (selected) OnAccent else Paper,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = 14.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                        .then(if (selected) Modifier.background(Accent, shape) else Modifier.glass(shape))
+                        .pressable(shape, pressedScale = .96f) { NexvueTheme.choose(context, mode) }
+                        .padding(vertical = 11.dp)
+                        .semantics { contentDescription = "Apariencia: ${mode.label}" },
+                )
+            }
+        }
+        Text(
+            when (NexvueTheme.appearance) {
+                Appearance.SYSTEM -> "Sigue el modo claro u oscuro del teléfono."
+                Appearance.LIGHT -> "Fondo claro en toda la app."
+                Appearance.DARK -> "Negro profundo en toda la app."
+            } + " El reproductor siempre es oscuro, con los colores de la portada.",
+            color = Muted, fontSize = 12.sp,
+        )
     }
 }

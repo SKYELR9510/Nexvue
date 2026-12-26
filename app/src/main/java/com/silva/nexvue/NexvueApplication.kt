@@ -43,6 +43,7 @@ class NexvueApplication : Application() {
         )
         MusicArtwork.init(this)
         MusicCharts.init(this)
+        NexvueTheme.init(this)
         stats = ListeningStats(this)
         library = MusicLibrary(this)
         backup = AutoBackup(this, library).also(AutoBackup::start)

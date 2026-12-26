@@ -183,13 +183,13 @@ internal fun FullScreenLyrics(player: Player, track: Track, theme: ArtworkTheme,
                     verticalAlignment = Alignment.CenterVertically) {
                     TrackArtwork(track, Modifier.size(46.dp), radius = 9)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text(track.shownTitle, color = Paper, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                        Text(track.shownTitle, color = ArtPaper, fontWeight = FontWeight.Bold, fontSize = 16.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(track.shownArtist, color = Paper.copy(alpha = .66f), fontSize = 14.sp,
+                        Text(track.shownArtist, color = ArtPaper.copy(alpha = .66f), fontSize = 14.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     GlassButton("Cerrar letra", close, 44.dp, theme.ambient, edge = theme.glow) {
-                        Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(26.dp), tint = Paper)
+                        Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(26.dp), tint = ArtPaper)
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -213,8 +213,8 @@ internal fun FullScreenLyrics(player: Player, track: Track, theme: ArtworkTheme,
                 Column(Modifier.padding(horizontal = 22.dp).padding(bottom = 10.dp)) {
                     GlassProgressBar(position, duration, track.url, theme) { player.seekTo(it) }
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                        Text(clockLabel(position), color = Paper.copy(alpha = .6f), fontSize = 12.sp, modifier = Modifier.weight(1f))
-                        Text(clockLabel(duration), color = Paper.copy(alpha = .6f), fontSize = 12.sp)
+                        Text(clockLabel(position), color = ArtPaper.copy(alpha = .6f), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(clockLabel(duration), color = ArtPaper.copy(alpha = .6f), fontSize = 12.sp)
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -237,7 +237,7 @@ internal fun FullScreenLyrics(player: Player, track: Track, theme: ArtworkTheme,
 private fun LyricsMessage(text: String, action: (@Composable () -> Unit)? = null) {
     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text, color = Paper.copy(alpha = .75f), fontSize = 18.sp, textAlign = TextAlign.Center)
+        Text(text, color = ArtPaper.copy(alpha = .75f), fontSize = 18.sp, textAlign = TextAlign.Center)
         action?.invoke()
     }
 }
@@ -245,10 +245,10 @@ private fun LyricsMessage(text: String, action: (@Composable () -> Unit)? = null
 @Composable
 private fun PlainLyrics(text: String, source: String?) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 26.dp, vertical = 18.dp)) {
-        Text("Esta letra no está sincronizada", color = Paper.copy(alpha = .5f), fontSize = 13.sp,
+        Text("Esta letra no está sincronizada", color = ArtPaper.copy(alpha = .5f), fontSize = 13.sp,
             modifier = Modifier.padding(bottom = 12.dp))
-        Text(text, fontFamily = DisplayFont, fontSize = 24.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, color = Paper)
-        source?.let { Text(it, color = Paper.copy(alpha = .45f), fontSize = 12.sp, modifier = Modifier.padding(top = 18.dp)) }
+        Text(text, fontFamily = DisplayFont, fontSize = 24.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, color = ArtPaper)
+        source?.let { Text(it, color = ArtPaper.copy(alpha = .45f), fontSize = 12.sp, modifier = Modifier.padding(top = 18.dp)) }
     }
 }
 
@@ -277,8 +277,8 @@ private fun TimedLyrics(lines: List<LyricLine>, position: Long, theme: ArtworkTh
                 val tone by animateColorAsState(
                     when {
                         current -> Color.White
-                        index < active -> Paper.copy(alpha = .34f)
-                        else -> Paper.copy(alpha = .5f)
+                        index < active -> ArtPaper.copy(alpha = .34f)
+                        else -> ArtPaper.copy(alpha = .5f)
                     }, tween(360), label = "Verso",
                 )
                 val scale by animateFloatAsState(if (current) 1f else .92f, tween(360), label = "Escala del verso")
@@ -302,7 +302,7 @@ private fun TimedLyrics(lines: List<LyricLine>, position: Long, theme: ArtworkTh
                         .padding(horizontal = 6.dp, vertical = 9.dp),
                 )
             }
-            source?.let { item { Text(it, color = Paper.copy(alpha = .4f), fontSize = 12.sp, modifier = Modifier.padding(top = 24.dp)) } }
+            source?.let { item { Text(it, color = ArtPaper.copy(alpha = .4f), fontSize = 12.sp, modifier = Modifier.padding(top = 24.dp)) } }
         }
     }
 }
@@ -363,7 +363,7 @@ internal fun FullScreenVideo(player: Player, track: Track, theme: ArtworkTheme, 
                 modifier = Modifier.fillMaxSize(),
             )
             hint?.let {
-                Text(it, color = Paper, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                Text(it, color = ArtPaper, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .45f), CircleShape)
                         .padding(horizontal = 18.dp, vertical = 10.dp))
             }
@@ -372,9 +372,9 @@ internal fun FullScreenVideo(player: Player, track: Track, theme: ArtworkTheme, 
                     Row(Modifier.fillMaxWidth().align(Alignment.TopStart).padding(horizontal = 24.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(track.shownTitle, color = Paper, fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                            Text(track.shownTitle, color = ArtPaper, fontWeight = FontWeight.Bold, fontSize = 17.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(track.shownArtist, color = Paper.copy(alpha = .7f), fontSize = 14.sp,
+                            Text(track.shownArtist, color = ArtPaper.copy(alpha = .7f), fontSize = 14.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -389,14 +389,14 @@ internal fun FullScreenVideo(player: Player, track: Track, theme: ArtworkTheme, 
                     }
                     Row(Modifier.fillMaxWidth().align(Alignment.BottomStart).padding(horizontal = 24.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text(clockLabel(position), color = Paper, fontSize = 12.sp)
+                        Text(clockLabel(position), color = ArtPaper, fontSize = 12.sp)
                         GlassProgressBar(position, duration, track.url, theme, Modifier.weight(1f).padding(horizontal = 14.dp)) {
                             player.seekTo(it); touched = System.currentTimeMillis()
                         }
-                        Text(clockLabel(duration), color = Paper, fontSize = 12.sp)
+                        Text(clockLabel(duration), color = ArtPaper, fontSize = 12.sp)
                         Spacer(Modifier.width(10.dp))
                         GlassButton("Salir de pantalla completa", close, 44.dp, theme.ambient, edge = theme.glow) {
-                            Icon(Icons.Filled.FullscreenExit, null, Modifier.size(24.dp), tint = Paper)
+                            Icon(Icons.Filled.FullscreenExit, null, Modifier.size(24.dp), tint = ArtPaper)
                         }
                     }
                 }
@@ -409,6 +409,6 @@ internal fun FullScreenVideo(player: Player, track: Track, theme: ArtworkTheme, 
 @Composable
 internal fun FullScreenButton(theme: ArtworkTheme, modifier: Modifier = Modifier, onClick: () -> Unit) {
     GlassButton("Ver en pantalla completa", onClick, 40.dp, theme.ambient, modifier, edge = theme.glow) {
-        Icon(Icons.Filled.Fullscreen, null, Modifier.size(22.dp), tint = Paper)
+        Icon(Icons.Filled.Fullscreen, null, Modifier.size(22.dp), tint = ArtPaper)
     }
 }

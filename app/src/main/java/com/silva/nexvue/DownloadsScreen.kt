@@ -112,9 +112,9 @@ internal fun DownloadsScreen(
                 val smoothPercent by animateFloatAsState((percent ?: 0) / 100f, tween(250, easing = LinearEasing),
                     label = "Progreso de descarga")
                 if (percent == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                    trackColor = Color.White.copy(alpha = .12f))
+                    trackColor = GlassLight.copy(alpha = .12f))
                 else LinearProgressIndicator(progress = { smoothPercent }, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                    trackColor = Color.White.copy(alpha = .12f))
+                    trackColor = GlassLight.copy(alpha = .12f))
             }
         }
         if (state.loaded && state.ready.isEmpty() && state.active.isEmpty()) item {

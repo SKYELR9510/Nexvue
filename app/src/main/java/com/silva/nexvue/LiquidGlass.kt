@@ -260,7 +260,7 @@ internal fun LiquidSegmented(
         Row {
             options.forEachIndexed { index, label ->
                 val chosen = index == selected
-                val color by animateColorAsState(if (chosen) Paper else Paper.copy(alpha = .62f), tween(220),
+                val color by animateColorAsState(if (chosen) ArtPaper else ArtPaper.copy(alpha = .62f), tween(220),
                     label = "Texto del selector")
                 Box(
                     Modifier.width(itemWidth).fillMaxHeight()
@@ -349,8 +349,8 @@ internal fun GlassProgressBar(
         val shown = if (scrub != null) (duration * fraction).toLong() else position
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             val style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
-            Text(clock(shown), color = Paper.copy(alpha = if (dragging) .96f else .74f), style = style)
-            Text(if (enabled) clock(duration) else "--:--", color = Paper.copy(alpha = if (dragging) .96f else .74f), style = style)
+            Text(clock(shown), color = ArtPaper.copy(alpha = if (dragging) .96f else .74f), style = style)
+            Text(if (enabled) clock(duration) else "--:--", color = ArtPaper.copy(alpha = if (dragging) .96f else .74f), style = style)
         }
     }
 }

@@ -61,7 +61,7 @@ internal fun UpdatesCard(updater: AppUpdater) {
         }
         Text(detail, color = Muted, fontSize = 13.sp)
         (state as? UpdateState.Downloading)?.let {
-            LinearProgressIndicator(progress = { it.progress }, Modifier.fillMaxWidth(), trackColor = Color.White.copy(alpha = .12f))
+            LinearProgressIndicator(progress = { it.progress }, Modifier.fillMaxWidth(), trackColor = GlassLight.copy(alpha = .12f))
         }
         when (val update = state) {
             is UpdateState.Available -> HeroButton("Descargar e instalar", Icons.Default.Download, Modifier.fillMaxWidth()) {
