@@ -16,6 +16,12 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -55,6 +61,12 @@ class PlaybackService : MediaLibraryService() {
     private var filling: Job? = null
     private var lastSeed: String? = null
     private var lastFailure = 0L
+    /** Recuperación tras errores: reintentos de la canción actual y canciones saltadas seguidas. */
+    private var retries = 0
+    private var skippedInRow = 0
+    private var recovery: Job? = null
+    private var waitingForNetwork = false
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -75,7 +87,9 @@ class PlaybackService : MediaLibraryService() {
                 .build()
         }
         player = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(NexvueMediaSourceFactory(ProgressiveMediaSource.Factory(source)))
+            .setMediaSourceFactory(NexvueMediaSourceFactory(
+                ProgressiveMediaSource.Factory(source).setLoadErrorHandlingPolicy(StreamErrorPolicy()),
+            ))
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -88,12 +102,19 @@ class PlaybackService : MediaLibraryService() {
                 // Cola nueva elegida por la persona: puede volver a continuarse aunque empiece por la misma canción.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) lastSeed = null
                 heard = 0
+                retries = 0
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, mediaItem?.isVideo() != true).build()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) recordCurrentTrack()
+                if (isPlaying) {
+                    recordCurrentTrack()
+                    // Suena de verdad: los fallos anteriores quedan atrás.
+                    retries = 0
+                    skippedInRow = 0
+                    waitingForNetwork = false
+                }
                 // Mientras suena, guarda el segundo cada 10 s; al pausar, en el acto.
                 autosave?.cancel()
                 autosave = if (isPlaying) scope.launch {
@@ -127,7 +148,17 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                // La dirección pudo caducar: el próximo intento la vuelve a pedir a YouTube.
                 player.currentMediaItem?.track()?.let { streams.remove(it.url) }
+                recover()
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // Si la persona pausa, no se insiste.
+                if (!playWhenReady) {
+                    recovery?.cancel()
+                    waitingForNetwork = false
+                }
             }
         })
         val openApp = PendingIntent.getActivity(
@@ -142,6 +173,7 @@ class PlaybackService : MediaLibraryService() {
             player.shuffleModeEnabled = saved.shuffle
             player.repeatMode = saved.repeat
         }
+        watchNetwork()
         session = MediaLibrarySession.Builder(this, player, CarLibrary(application as NexvueApplication, scope, memory::load))
             .setSessionActivity(openApp)
             .build()
@@ -150,6 +182,10 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onDestroy() {
+        networkCallback?.let { callback ->
+            runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) }
+        }
+        networkCallback = null
         memory.save(player)
         scope.cancel()
         sleepTimer.detach()
@@ -180,12 +216,19 @@ class PlaybackService : MediaLibraryService() {
             val library = (application as NexvueApplication).library.state.value
             val next = pickContinuation(related.orEmpty(), queued, library.recent, library.favorites)
             if (next.isEmpty()) {
-                // Sin conexión o sin resultados: se reintenta más tarde con la misma canción.
+                // Sin conexión o sin resultados: se reintenta más tarde con la misma canción. Si la cola ya
+                // terminó no llegarán más eventos que lo pidan, así que se programa aquí.
                 lastSeed = null
                 lastFailure = SystemClock.elapsedRealtime()
+                launch {
+                    delay(31_000)
+                    extendQueueIfNeeded()
+                }
                 return@launch
             }
-            val ended = player.playbackState == Player.STATE_ENDED
+            // Terminó la cola, o la última canción falló: se sigue con lo añadido.
+            val ended = player.playbackState == Player.STATE_ENDED ||
+                (player.playerError != null && player.playWhenReady && !player.hasNextMediaItem())
             val first = player.mediaItemCount
             player.addMediaItems(next.map { it.mediaItem(video = video) })
             if (ended) {
@@ -193,6 +236,92 @@ class PlaybackService : MediaLibraryService() {
                 player.prepare()
                 player.play()
             }
+        }
+    }
+
+    private fun online(): Boolean {
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return true
+        val network = connectivity.activeNetwork ?: return false
+        return connectivity.getNetworkCapabilities(network)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }
+
+    /** Cuando vuelve la conexión, reanuda la canción que se quedó esperando. */
+    private fun watchNetwork() {
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                scope.launch {
+                    if (!waitingForNetwork || !player.playWhenReady) return@launch
+                    waitingForNetwork = false
+                    retries = 0
+                    delay(1_000)
+                    if (player.playerError != null || player.playbackState == Player.STATE_IDLE) player.prepare()
+                    player.play()
+                }
+            }
+        }
+        networkCallback = runCatching { connectivity.registerDefaultNetworkCallback(callback); callback }.getOrNull()
+    }
+
+    /**
+     * Tras un error, la música sigue sola (ver [recoveryFor]): reintenta la canción, cambia un video a audio,
+     * salta a la siguiente o pide más canciones. Así una canción que YouTube no entrega no deja todo detenido.
+     */
+    private fun recover() {
+        recovery?.cancel()
+        if (!player.playWhenReady) return
+        val item = player.currentMediaItem ?: return
+        val step = recoveryFor(online(), item.isOffline(), retries, skippedInRow, item.isVideo(), player.hasNextMediaItem())
+        recovery = scope.launch {
+            when (step) {
+                Recovery.WAIT_FOR_NETWORK -> waitingForNetwork = true
+                Recovery.RETRY -> {
+                    retries++
+                    delay(retryDelay(retries))
+                    player.prepare()
+                    player.play()
+                }
+                Recovery.AUDIO_ONLY -> {
+                    retries = 0
+                    val track = item.track() ?: return@launch
+                    val index = player.currentMediaItemIndex
+                    val position = player.currentPosition.coerceAtLeast(0L)
+                    player.replaceMediaItem(index, track.mediaItem(video = false))
+                    player.seekTo(index, position)
+                    player.prepare()
+                    player.play()
+                }
+                Recovery.SKIP -> {
+                    retries = 0
+                    skippedInRow++
+                    player.seekToNextMediaItem()
+                    player.prepare()
+                    player.play()
+                }
+                Recovery.EXTEND -> {
+                    retries = 0
+                    skippedInRow++
+                    lastSeed = null
+                    lastFailure = 0L
+                    extendQueueIfNeeded()
+                }
+                Recovery.GIVE_UP -> Unit
+            }
+        }
+    }
+
+    /**
+     * Más paciencia con la red (cortes breves al bloquear la pantalla o cambiar de Wi-Fi a datos) y, si
+     * googlevideo rechaza la dirección (caducada), se pide una nueva a YouTube antes de reintentar.
+     */
+    private inner class StreamErrorPolicy : DefaultLoadErrorHandlingPolicy(6) {
+        override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+            val code = (info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+            if (code == 403 || code == 410) {
+                val url = playbackUrl(info.loadEventInfo.dataSpec.uri)
+                if (url != null) streams.remove(url)
+            }
+            return super.getRetryDelayMsFor(info)
         }
     }
 

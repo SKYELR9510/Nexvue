@@ -366,6 +366,14 @@ private fun Nexvue(
     var userListName by rememberSaveable { mutableStateOf<String?>(null) }
     var addTrack by remember { mutableStateOf<Track?>(null) }
     var playback by remember { mutableStateOf(PlaybackState()) }
+    // La primera vez que suena música, se ofrece quitar la restricción de batería que la detiene al bloquear.
+    LaunchedEffect(playback.playing) {
+        if (!playback.playing || !BackgroundPlayback.shouldAsk(appContext)) return@LaunchedEffect
+        BackgroundPlayback.markAsked(appContext)
+        val choice = snackbars.showSnackbar("Para que la música no se detenga con la pantalla bloqueada, permite que NEXVUE funcione sin restricciones de batería.",
+            actionLabel = "Permitir", duration = SnackbarDuration.Long)
+        if (choice == SnackbarResult.ActionPerformed) BackgroundPlayback.request(appContext)
+    }
     val saved by library.state.collectAsStateWithLifecycle()
     val userList = saved.playlists.firstOrNull { it.name == userListName }
     DisposableEffect(player) {
@@ -2340,9 +2348,22 @@ private fun NowPlaying(
 private fun PlayerSpectrum(playing: Boolean, theme: ArtworkTheme, modifier: Modifier) {
     val levels = remember { FloatArray(SPECTRUM_BANDS) }
     var tick by remember { mutableIntStateOf(0) }
-    DisposableEffect(Unit) {
-        AudioSpectrum.watch()
-        onDispose { AudioSpectrum.unwatch() }
+    // Solo analiza el audio con la app a la vista: con la pantalla bloqueada no gasta batería.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        var watching = false
+        fun update() {
+            val visible = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            if (visible && !watching) AudioSpectrum.watch() else if (!visible && watching) AudioSpectrum.unwatch()
+            watching = visible
+        }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ -> update() }
+        lifecycle.addObserver(observer)
+        update()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            if (watching) AudioSpectrum.unwatch()
+        }
     }
     LaunchedEffect(playing) {
         while (true) {

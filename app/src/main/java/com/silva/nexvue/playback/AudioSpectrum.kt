@@ -127,6 +127,15 @@ internal object AudioSpectrum : TeeAudioProcessor.AudioBufferSink {
 
     override fun handleBuffer(buffer: ByteBuffer) {
         if (watchers.get() <= 0 || channels <= 0 || sampleRate <= 0) return
+        // Corre en el hilo del audio: un fallo aquí nunca debe cortar la música.
+        try {
+            analyze(buffer)
+        } catch (_: RuntimeException) {
+            filled = 0
+        }
+    }
+
+    private fun analyze(buffer: ByteBuffer) {
         val data = buffer.duplicate().order(ByteOrder.nativeOrder())
         when (encoding) {
             C.ENCODING_PCM_16BIT -> while (data.remaining() >= channels * 2) {

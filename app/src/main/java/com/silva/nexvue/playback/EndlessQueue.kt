@@ -5,7 +5,7 @@ import com.silva.nexvue.data.artistNames
 import com.silva.nexvue.data.displayTitle
 
 /** Cuántas canciones por delante hacen falta antes de pedir más. */
-internal const val ENDLESS_THRESHOLD = 2
+internal const val ENDLESS_THRESHOLD = 3
 
 /** Cuántas canciones se añaden cada vez. */
 internal const val ENDLESS_BATCH = 8

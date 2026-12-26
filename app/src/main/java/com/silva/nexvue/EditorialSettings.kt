@@ -65,6 +65,10 @@ internal fun EditorialSettings(
             DownloadStorageCard(state)
         }
         item {
+            Subheading("Reproducción en segundo plano")
+            BackgroundPlaybackCard()
+        }
+        item {
             val app = LocalContext.current.applicationContext as NexvueApplication
             Subheading("Actualizaciones")
             UpdatesCard(app.updater)
