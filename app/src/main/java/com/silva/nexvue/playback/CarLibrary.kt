@@ -1,6 +1,11 @@
 package com.silva.nexvue.playback
 
+import android.content.Intent
+import android.os.Build
+import android.view.KeyEvent
 import androidx.annotation.OptIn
+import androidx.media3.common.Player
+import androidx.media3.common.util.Util
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -44,6 +49,48 @@ internal class CarLibrary(
      * Reanudación de Android: los controles del sistema o el Bluetooth del auto piden continuar aunque
      * la app no esté abierta. Se entrega la última cola en el punto donde quedó.
      */
+    /**
+     * Botones de auriculares Bluetooth, del reloj o del auto: se aplican directamente al reproductor,
+     * aunque esté cargando o recuperándose de un error (Media3 los ignoraba en esos estados).
+     * Sin cola cargada se deja a Media3, que pide reanudar la última cola.
+     */
+    override fun onMediaButtonEvent(
+        session: MediaSession,
+        controllerInfo: MediaSession.ControllerInfo,
+        intent: Intent,
+    ): Boolean {
+        val event = if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+        } else {
+            @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+        } ?: return false
+        val key = mediaKeyFor(event.keyCode) ?: return false
+        val player = session.player
+        if (player.mediaItemCount == 0) return false
+        // Se actúa una vez por pulsación, al bajar el botón; la subida también se da por atendida.
+        if (event.action != KeyEvent.ACTION_DOWN) return true
+        if (event.repeatCount > 0 && key != MediaKey.FORWARD && key != MediaKey.REWIND) return true
+        when (key) {
+            MediaKey.PLAY -> resume(player)
+            MediaKey.PAUSE -> player.pause()
+            MediaKey.TOGGLE -> if (player.playWhenReady && player.playbackState != Player.STATE_IDLE &&
+                player.playbackState != Player.STATE_ENDED) player.pause() else resume(player)
+            MediaKey.NEXT -> { player.seekToNext(); player.play() }
+            MediaKey.PREVIOUS -> { player.seekToPrevious(); player.play() }
+            MediaKey.STOP -> player.pause()
+            MediaKey.FORWARD -> player.seekForward()
+            MediaKey.REWIND -> player.seekBack()
+        }
+        return true
+    }
+
+    /** Reproduce; si la canción quedó en error o detenida, la vuelve a preparar. */
+    private fun resume(player: Player) {
+        if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
+            Util.handlePlayButtonAction(player)
+        } else player.play()
+    }
+
     override fun onPlaybackResumption(
         mediaSession: MediaSession,
         controller: MediaSession.ControllerInfo,
