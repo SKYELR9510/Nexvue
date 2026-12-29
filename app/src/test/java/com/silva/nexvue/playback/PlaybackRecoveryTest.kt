@@ -40,7 +40,13 @@ class PlaybackRecoveryTest {
 
     @Test
     fun delaysGrow() {
-        assertEquals(1_500L, retryDelay(1))
-        assertEquals(5_000L, retryDelay(2))
+        assertEquals(500L, retryDelay(1))
+        assertEquals(2_000L, retryDelay(2))
+    }
+
+    @Test
+    fun stuckSongIsDetectedQuickly() {
+        assertEquals(8_000L, stallTimeout(0))
+        assertEquals(12_000L, stallTimeout(60_000))
     }
 }

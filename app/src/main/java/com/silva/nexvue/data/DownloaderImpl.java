@@ -26,8 +26,9 @@ public final class DownloaderImpl extends Downloader {
 
     private DownloaderImpl() {
         this.client = new OkHttpClient.Builder()
-                .readTimeout(30, TimeUnit.SECONDS)
-                .connectTimeout(20, TimeUnit.SECONDS)
+                // Una conexión colgada no debe tener la música esperando medio minuto.
+                .readTimeout(15, TimeUnit.SECONDS)
+                .connectTimeout(8, TimeUnit.SECONDS)
                 .build();
     }
 

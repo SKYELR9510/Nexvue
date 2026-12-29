@@ -22,11 +22,17 @@ internal const val RETRIES_PER_TRACK = 1
 /** Canciones seguidas que pueden fallar antes de detenerse. */
 internal const val MAX_SKIPS_IN_ROW = 8
 
-/** Espera antes de cada reintento: 1,5 s y luego 5 s. */
-internal fun retryDelay(attempt: Int): Long = if (attempt <= 1) 1_500L else 5_000L
+/** Espera antes de cada reintento: medio segundo, para que la persona casi no lo note. */
+internal fun retryDelay(attempt: Int): Long = if (attempt <= 1) 500L else 2_000L
 
-/** Una canción que sigue cargando este tiempo sin avanzar cuenta como un intento fallido. */
-internal const val STALL_TIMEOUT_MS = 20_000L
+/**
+ * Tiempo cargando sin avanzar que cuenta como intento fallido: corto al empezar una canción
+ * (la persona está esperando en silencio) y algo más largo a mitad de canción, por si la red solo va lenta.
+ */
+internal fun stallTimeout(position: Long): Long = if (position < 1_000L) 8_000L else 12_000L
+
+/** La siguiente canción se deja lista cuando a la actual le queda este tiempo. */
+internal const val PREFETCH_BEFORE_END_MS = 90_000L
 
 /**
  * Decide cómo seguir tras un error, para que la música no se quede detenida con la pantalla bloqueada:

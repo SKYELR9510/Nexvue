@@ -123,6 +123,7 @@ class PlaybackService : MediaLibraryService() {
                         delay(10_000)
                         memory.save(player)
                         countListening(10)
+                        prefetchNext()
                     }
                 } else null
             }
@@ -276,9 +277,26 @@ class PlaybackService : MediaLibraryService() {
      * Tras un error, la música sigue sola (ver [recoveryFor]): reintenta la canción, cambia un video a audio,
      * salta a la siguiente o pide más canciones. Así una canción que YouTube no entrega no deja todo detenido.
      */
+    private var prefetched: String? = null
+
+    /**
+     * Deja resuelta la dirección de la siguiente canción poco antes de que termine la actual:
+     * así empieza al instante, también cuando se salta una que falla.
+     */
+    private fun prefetchNext() {
+        val duration = player.duration
+        if (duration == C.TIME_UNSET || duration - player.currentPosition > PREFETCH_BEFORE_END_MS) return
+        val next = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let(player::getMediaItemAt) ?: return
+        val url = next.track()?.url ?: return
+        if (url == prefetched || !online()) return
+        if (!next.isVideo() && (application as NexvueApplication).offline.localAudio(url) != null) return
+        prefetched = url
+        scope.launch(Dispatchers.IO) { runCatching { streamInfo(url) } }
+    }
+
     /**
      * Una canción que se queda cargando sin sonar (sin dar error) también cuenta como intento fallido:
-     * a los 20 s sin avanzar se detiene y se sigue como tras un error.
+     * a los pocos segundos sin avanzar se detiene y se sigue como tras un error.
      */
     private fun watchStall() {
         stallWatch?.cancel()
@@ -286,7 +304,7 @@ class PlaybackService : MediaLibraryService() {
         val item = player.currentMediaItem ?: return
         val position = player.currentPosition
         stallWatch = scope.launch {
-            delay(STALL_TIMEOUT_MS)
+            delay(stallTimeout(position))
             val stuck = player.playbackState == Player.STATE_BUFFERING && player.playWhenReady &&
                 player.currentMediaItem == item && player.currentPosition <= position + 500
             if (!stuck || !online()) return@launch
@@ -346,7 +364,7 @@ class PlaybackService : MediaLibraryService() {
      * googlevideo rechaza la dirección (caducada), se pide una nueva a YouTube antes de reintentar.
      */
     // Pocos reintentos internos por intento: la canción falla rápido y la app decide (otro intento o la siguiente).
-    private inner class StreamErrorPolicy : DefaultLoadErrorHandlingPolicy(2) {
+    private inner class StreamErrorPolicy : DefaultLoadErrorHandlingPolicy(1) {
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
             val code = (info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode
             if (code == 403 || code == 410) {
