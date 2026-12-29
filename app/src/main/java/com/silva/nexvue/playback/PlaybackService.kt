@@ -65,6 +65,7 @@ class PlaybackService : MediaLibraryService() {
     private var retries = 0
     private var skippedInRow = 0
     private var recovery: Job? = null
+    private var stallWatch: Job? = null
     private var waitingForNetwork = false
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -147,13 +148,17 @@ class PlaybackService : MediaLibraryService() {
                 NexvueEqualizer.attach(audioSessionId)
             }
 
+            override fun onPlaybackStateChanged(playbackState: Int) = watchStall()
+
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                stallWatch?.cancel()
                 // La dirección pudo caducar: el próximo intento la vuelve a pedir a YouTube.
                 player.currentMediaItem?.track()?.let { streams.remove(it.url) }
                 recover()
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                watchStall()
                 // Si la persona pausa, no se insiste.
                 if (!playWhenReady) {
                     recovery?.cancel()
@@ -271,6 +276,26 @@ class PlaybackService : MediaLibraryService() {
      * Tras un error, la música sigue sola (ver [recoveryFor]): reintenta la canción, cambia un video a audio,
      * salta a la siguiente o pide más canciones. Así una canción que YouTube no entrega no deja todo detenido.
      */
+    /**
+     * Una canción que se queda cargando sin sonar (sin dar error) también cuenta como intento fallido:
+     * a los 20 s sin avanzar se detiene y se sigue como tras un error.
+     */
+    private fun watchStall() {
+        stallWatch?.cancel()
+        if (player.playbackState != Player.STATE_BUFFERING || !player.playWhenReady) return
+        val item = player.currentMediaItem ?: return
+        val position = player.currentPosition
+        stallWatch = scope.launch {
+            delay(STALL_TIMEOUT_MS)
+            val stuck = player.playbackState == Player.STATE_BUFFERING && player.playWhenReady &&
+                player.currentMediaItem == item && player.currentPosition <= position + 500
+            if (!stuck || !online()) return@launch
+            item.track()?.let { streams.remove(it.url) }
+            player.stop()
+            recover()
+        }
+    }
+
     private fun recover() {
         recovery?.cancel()
         if (!player.playWhenReady) return
@@ -286,11 +311,13 @@ class PlaybackService : MediaLibraryService() {
                     player.play()
                 }
                 Recovery.AUDIO_ONLY -> {
-                    retries = 0
                     val track = item.track() ?: return@launch
                     val index = player.currentMediaItemIndex
                     val position = player.currentPosition.coerceAtLeast(0L)
                     player.replaceMediaItem(index, track.mediaItem(video = false))
+                    // Cuenta como el segundo intento (después del cambio, que reinicia el contador):
+                    // si el audio tampoco carga, se pasa a la siguiente.
+                    retries = RETRIES_PER_TRACK
                     player.seekTo(index, position)
                     player.prepare()
                     player.play()
@@ -318,7 +345,8 @@ class PlaybackService : MediaLibraryService() {
      * Más paciencia con la red (cortes breves al bloquear la pantalla o cambiar de Wi-Fi a datos) y, si
      * googlevideo rechaza la dirección (caducada), se pide una nueva a YouTube antes de reintentar.
      */
-    private inner class StreamErrorPolicy : DefaultLoadErrorHandlingPolicy(6) {
+    // Pocos reintentos internos por intento: la canción falla rápido y la app decide (otro intento o la siguiente).
+    private inner class StreamErrorPolicy : DefaultLoadErrorHandlingPolicy(2) {
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
             val code = (info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode
             if (code == 403 || code == 410) {

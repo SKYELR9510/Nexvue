@@ -18,22 +18,24 @@ class PlaybackRecoveryTest {
 
     @Test
     fun retriesThenSkips() {
+        // Dos intentos en total: el primero falla, se intenta una vez más y luego se pasa a la siguiente.
         assertEquals(Recovery.RETRY, step(retries = 0))
-        assertEquals(Recovery.RETRY, step(retries = 1))
-        assertEquals(Recovery.SKIP, step(retries = 2))
-        assertEquals(Recovery.EXTEND, step(retries = 2, hasNext = false))
-        assertEquals(Recovery.GIVE_UP, step(retries = 2, hasNext = false, offline = true))
+        assertEquals(Recovery.SKIP, step(retries = 1))
+        assertEquals(Recovery.EXTEND, step(retries = 1, hasNext = false))
+        assertEquals(Recovery.GIVE_UP, step(retries = 1, hasNext = false, offline = true))
     }
 
     @Test
     fun brokenVideoFallsBackToAudio() {
-        assertEquals(Recovery.AUDIO_ONLY, step(retries = 2, video = true))
+        // En video, el segundo intento es solo el audio; si también falla, la siguiente.
+        assertEquals(Recovery.AUDIO_ONLY, step(retries = 0, video = true))
+        assertEquals(Recovery.SKIP, step(retries = 1, video = true))
     }
 
     @Test
     fun stopsAfterManyFailuresInARow() {
-        assertEquals(Recovery.SKIP, step(retries = 2, skipped = MAX_SKIPS_IN_ROW - 1))
-        assertEquals(Recovery.GIVE_UP, step(retries = 2, skipped = MAX_SKIPS_IN_ROW))
+        assertEquals(Recovery.SKIP, step(retries = 1, skipped = MAX_SKIPS_IN_ROW - 1))
+        assertEquals(Recovery.GIVE_UP, step(retries = 1, skipped = MAX_SKIPS_IN_ROW))
     }
 
     @Test
